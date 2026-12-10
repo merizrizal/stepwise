@@ -1,10 +1,12 @@
 # Task 01 — Rules Core (Level Format, Program, Interpreter, Solvability Check, Minimal CI)
 
-**Status:** Draft / Proposed — not approved. It authorizes no implementation. Owner approval and a commit are required first; then implementation preflight and a separately authorized implementation.
+**Status:** Approved by the product owner on 2026-12-10, after the independent draft-specification review (round 2: `DRAFT_SPEC_READY`) and the owner's own check. Every item marked `PROPOSED` below is approved with it. Approval alone authorizes no implementation: a commit comes first; then implementation preflight and a separately authorized implementation.
 **Delivery:** Phase 01 of the proposed roadmap (`docs/implementation-plan/01-rules-core.md`). This bounded capability only.
 **Product source:** Stepwise — MVP PRD **v0.2 — Approved** (`docs/prd.md`), at commit `091917ff5b256d5685ae30df3d202962188a1b12` (hashes in §12).
 **Scope verdict in force:** Phase 01 **`SCOPE_READY`** (scope-readiness review, round 2, 2026-12-10), bound to the same commit (002 handoff §3.2).
-**Architecture:** `docs/adr/0001-backend-layout-toolchain-and-ci.md` (**draft**, approved together with or before this contract). No other ADR exists.
+**Architecture:** `docs/adr/0001-backend-layout-toolchain-and-ci.md` (**approved** together with this contract, 2026-12-10). No other ADR exists.
+**Revision:** rev 2 (2026-12-10): DSR-01..04 fixes from independent review round 1 and the DR-01 owner decision (here: R-L1 and V-1 missing required fields, R-P1/R-P7/§7/V-3 required `blocks`, DSR-03; R-P2 and V-3 depth-3 outcome, DSR-04; §4 item 4 and R-E3 golden-file location, DSR-02; DR-01 recorded as decided, option (a), in R-L2e, §8, §10, §12, Appendix A and Appendix C).
+**Revision:** rev 3 (2026-12-10): owner-authorized follow-ups to review round 2 — DSR-05 (§12: the D-14/D-15 wording review is done) and references to the new PRD decision D-16 (R-L2e, §3.1, INV-6, §8, §12, Appendix A, B and C).
 **Required previous work:** none. New project: no code, no `go.mod`, no `.github/` at the basis commit (`OBSERVED`).
 
 Labels: `DOCUMENTED` (read from a source at the basis commit), `OBSERVED`, `INFERRED`, `PROPOSED` (this contract's engineering choice, awaiting approval), `UNVERIFIED`. Rule IDs `R-…` are introduced by this contract to make the verification matrix traceable. They are not PRD identifiers.
@@ -34,7 +36,7 @@ Observable results when done:
 
 - **Baseline:** commit `091917f`, branch `main`. There is no code to preserve. `OBSERVED`.
 - **Toolchain observed locally:** go1.27.4, git 2.56.1. `OBSERVED`.
-- **Engineering conventions:** ADR 0001 (draft): root Go module `github.com/merizrizal/stepwise`, `internal/rules/...` (no I/O), `cmd/levelcheck`, `.github/workflows/ci.yml`, standard library only, golden-file and fixture layout. If ADR 0001 is changed at approval, the matching paths and commands in §9 change with it.
+- **Engineering conventions:** ADR 0001 (approved): root Go module `github.com/merizrizal/stepwise`, `internal/rules/...` (no I/O), `cmd/levelcheck`, `.github/workflows/ci.yml`, standard library only, golden-file and fixture layout. If ADR 0001 is changed at approval, the matching paths and commands in §9 change with it.
 - **Consumers that depend on this contract (not built here):**
   - Phase 02 import command reuses the level parse, validation, solvability check and duplicate check (`02-…` lines 33, 82).
   - Phase 03 `POST /runs` takes the program JSON of §3.2 and returns outcome, star and trace; `GET /levels/{id}` returns the client-facing form of §3.8 (`03-…` lines 102–103, 108).
@@ -45,7 +47,7 @@ Observable results when done:
 
 Approved product rules are quoted from `docs/prd.md` with their IDs. Engineering rules that this contract fixes are marked `PROPOSED (Level 1)`. Appendix B is the decision-fidelity table.
 
-### 3.1 Level format and validation (FR-04, D-03, D-04, D-15; pathway table)
+### 3.1 Level format and validation (FR-04, D-03, D-04, D-15, D-16; pathway table)
 
 **Approved (`DOCUMENTED`):**
 - FR-04: "Levels are defined as versioned JSON: grid size, walls (each wall is a blocked cell, D-15), start position and direction, goal, allowed blocks, max program length, an optional star target (fewest blocks) and a reference solution. … The reference solution is never sent to the client."
@@ -73,7 +75,7 @@ Approved product rules are quoted from `docs/prd.md` with their IDs. Engineering
 }
 ```
 
-**Parsing (R-L1):** strict. Malformed JSON, trailing data after the object, unknown fields at any level and wrong JSON types are rejected. Every field is required except `star_target`. `star_target` is either absent (no star target) or an integer; `null` is rejected. How duplicate JSON keys are treated is Level 1, but it must be deterministic and documented in a test.
+**Parsing (R-L1):** strict. Malformed JSON, trailing data after the object, unknown fields at any level and wrong JSON types are rejected. Every field is required except `star_target`, at every level of nesting (for example `start.x`, `grid.width`). Each required field, when absent, is reported as an error at its path; a missing field is never filled with a zero value (`false`, `[]`, `0`). `star_target` is either absent (no star target) or an integer; `null` is rejected. How duplicate JSON keys are treated is Level 1, but it must be deterministic and documented in a test.
 
 **Validation (R-L2): all errors are returned, each with a field path** (for example `walls[2]`, `start.direction`, `solution.blocks[1].count`), in a deterministic order (`01-rules-core.md` line 88). Rules:
 
@@ -83,7 +85,7 @@ Approved product rules are quoted from `docs/prd.md` with their IDs. Engineering
 | R-L2b | `id`: 1–64 characters, lowercase ASCII letters and digits in hyphen-separated groups (`^[a-z0-9]+(-[a-z0-9]+)*$`), so it is safe in `/api/v1/levels/{id}` | `PROPOSED (Level 1)`; PRD API table line 107 |
 | R-L2c | `version`: integer ≥ 1 (level content version) | D-04; F-07 |
 | R-L2d | `pathway`: `explorer` or `builder` | Pathway table |
-| R-L2e | Grid: Explorer width and height each in 5–6; Builder each in 6–8; **width = height** (square), pending DR-01 | Pathway table; **DR-01** (Appendix C) |
+| R-L2e | Grid: Explorer width and height each in 5–6; Builder each in 6–8; **width = height** (square) | Pathway table; **D-16** (`prd.md` Decisions; DR-01 decided by the owner, 2026-12-10, option (a), "for now"; Appendix C) |
 | R-L2f | Every wall, the start and the goal lie inside the grid | FR-04, D-15 |
 | R-L2g | Walls are unique; no wall on the start or the goal cell; an empty wall list is valid | D-15; F-item D-14/D-15 consequences |
 | R-L2h | start ≠ goal | `01-rules-core.md` line 87 |
@@ -112,8 +114,8 @@ Approved product rules are quoted from `docs/prd.md` with their IDs. Engineering
 ] }
 ```
 
-- **R-P1 Strict parse.** Unknown fields, trailing data and wrong types are rejected. `type` ∈ {`move`, `turn_left`, `turn_right`, `repeat`}. `count` and `body` appear **only** on `repeat` and are **required** there. `body` is an array and may be empty.
-- **R-P2 Nesting bounded while parsing.** A `repeat` at depth 3 (a repeat inside a repeat inside a repeat) is rejected **before** its body is decoded further, whatever the level allows. The parser never recurses deeper than depth 3 (protects Phase 03's request handling together with NFR-05's 16 KB cap; F-05).
+- **R-P1 Strict parse.** Unknown fields, trailing data and wrong types are rejected. The top-level `blocks` member is **required** (`PROPOSED (Level 1)`, consistent with R-L1): an empty program is written `{"blocks":[]}`, and an object without `blocks` is rejected with an error at path `blocks`. `type` is required on every block. `type` ∈ {`move`, `turn_left`, `turn_right`, `repeat`}. `count` and `body` appear **only** on `repeat` and are **required** there. `body` is an array and may be empty.
+- **R-P2 Nesting bounded while parsing.** A `repeat` at depth 3 (a repeat inside a repeat inside a repeat) is rejected with a depth error at that block's path, whatever the level allows. Its `body` is not decoded or validated: no error is reported from inside that body (for example a deeper `repeat` or an unknown `type` there). The parser never recurses deeper than depth 3 (protects Phase 03's request handling together with NFR-05's 16 KB cap; F-05).
 - **R-P3 Structure.** `count` is an integer from 2 to 9.
 - **R-P4 Against a level.** Every block's type is in `allowed_blocks` (a `repeat` needs `repeat`). If `nesting_allowed` is false, no `repeat` contains a `repeat`. The block count is ≤ `max_blocks`.
 - **R-P5 D-07 counting.** count(`move` | `turn_left` | `turn_right`) = 1; count(`repeat`) = 1 + the sum of the counts of its body; a program's count = the sum over its top-level blocks. One function implements it for validation, star computation and solvability. Examples that become test cases:
@@ -123,7 +125,7 @@ Approved product rules are quoted from `docs/prd.md` with their IDs. Engineering
   - `repeat 8 { repeat 5 { turn_left ×5 } }` = 7
   - empty program = 0; `repeat 4 { }` = 1
 - **R-P6 Errors.** All program validation errors are returned with paths (`blocks[1].body[0].type`) in a deterministic order. An invalid program yields **validation errors, never an outcome** (`03-…` line 108).
-- **R-P7 Empty program and empty `repeat` body are valid** (F-11). The PRD's validation rules (block set, n range, nesting, depth, length) do not forbid them, and this contract adds no product rule. An empty program runs and ends `ended_short` with an empty trace; an empty `repeat` executes no step. Rejecting either would be a new product-visible rule and therefore a Level 2 owner decision. It is not proposed.
+- **R-P7 Empty program and empty `repeat` body are valid** (F-11). The PRD's validation rules (block set, n range, nesting, depth, length) do not forbid them, and this contract adds no product rule. An empty program (`{"blocks":[]}`, R-P1) runs and ends `ended_short` with an empty trace; an empty `repeat` executes no step. Rejecting either would be a new product-visible rule and therefore a Level 2 owner decision. It is not proposed.
 
 ### 3.3 Grid, directions and movement (Level 1, fixed here so golden files are stable)
 
@@ -169,7 +171,7 @@ Approved product rules are quoted from `docs/prd.md` with their IDs. Engineering
   {"outcome":"hit_wall","star":false,"block_count":2,"steps":[{"step":1,"block":[0],"event":"hit_wall","position":{"x":0,"y":0},"direction":"east"}]}
   ```
 
-- **R-E3 Golden files** are this encoding followed by exactly one `\n`, stored as `testdata/golden/<case>.golden.json` and compared byte for byte (ADR 0001 §3.5; F-09).
+- **R-E3 Golden files** are this encoding followed by exactly one `\n`, stored as `internal/rules/testdata/golden/<case>.golden.json`, or under `testdata/golden/` of the `internal/rules/...` sub-package that owns the test, and compared byte for byte (ADR 0001 §3.5; F-09).
 
 ### 3.7 Solvability check and advisory search (FR-06, D-08, NFR-07)
 
@@ -203,7 +205,7 @@ Authorized for the future implementer, once this contract and ADR 0001 are appro
 1. `go.mod` (`module github.com/merizrizal/stepwise`, `go 1.27` or the lower version that ADR 0001 §3.2 allows), with no `require`.
 2. `internal/rules/...`: §3.1–§3.8 and the exported functions Phase 02/03 need: parse and validate a level, convert it to the client form, parse and validate a program against a level, count blocks, run, encode a result, check solvability for one level, and check a set for duplicates.
 3. `cmd/levelcheck`: §3.9.
-4. `internal/rules/testdata/levels/valid/`, `…/invalid/`, `…/golden/` fixtures (§9). Fixtures are test data, not shipped content.
+4. Test data (§9): level fixtures in `internal/rules/testdata/levels/valid/` and `internal/rules/testdata/levels/invalid/`; golden files in `internal/rules/testdata/golden/`, or in `testdata/golden/` of the `internal/rules/...` sub-package that owns the test (R-E3, ADR 0001 §3.5). Fixtures are test data, not shipped content.
 5. `.github/workflows/ci.yml` as in ADR 0001 §3.4 (Step 1 jobs, plus the checker step from Step 4).
 6. Optional Level 1 additions: a `.gitattributes` line for golden files; a "Development" section in `README.md` listing the ADR 0001 commands (no other README change).
 
@@ -230,7 +232,7 @@ Authorized for the future implementer, once this contract and ADR 0001 are appro
 - **INV-3 Determinism.** Same level version and same program ⇒ byte-identical encoded result (NFR-01): no map iteration for output or error order, no randomness, no time, integer coordinates (R-I8, R-E2).
 - **INV-4 The solution never reaches the client form.** Enforced by the type (R-C1) and proven by a test (R-C3) (FR-04, D-08).
 - **INV-5 No personal data** in fixtures or level files (SP-01–SP-05); the schema has no free-text field.
-- **INV-6 Decision fidelity.** D-07, D-08, D-14 and D-15 are applied exactly as worded in `docs/prd.md` at the basis commit (Appendix B).
+- **INV-6 Decision fidelity.** D-07, D-08, D-14 and D-15 are applied exactly as worded in `docs/prd.md` at the basis commit, and D-16 as worded in `docs/prd.md` since rev 3 (Appendix B).
 - **INV-7 Standard library only;** `go.mod` has no `require` (ADR 0001 §3.3).
 - **INV-8 Least privilege in CI:** `permissions: contents: read`, actions pinned to full SHAs, no secrets (ADR 0001 §3.4).
 - **INV-9 A Level 2 matter is reported, never decided by the implementer.**
@@ -248,7 +250,7 @@ Authorization, persistence, transactions, audit and concurrency are `not applica
 | Goal reached on exactly step 200 | `reached_goal` (R-I2 counts before executing) |
 | 200 steps executed, program ends without the goal | `ended_short`, 200 entries |
 | Program needs a 201st step | `step_limit`, 200 entries |
-| Empty program | `ended_short`, `steps: []`, `block_count: 0` (R-P7) |
+| Empty program (`{"blocks":[]}`) | `ended_short`, `steps: []`, `block_count: 0` (R-P7) |
 | `repeat n { }` | Counts 1 block; no step; valid (R-P7) |
 | `reached_goal`, no star target | `star: false` (R-S3) |
 | `reached_goal`, count = star target / below / above | `star: true` / `true` / `false` |
@@ -302,10 +304,11 @@ Dispositions: **CURRENT** (this task), **DEFERRED** (named phase), **OUTSIDE** (
 | D-13 | GitHub Actions from first delivery | CURRENT | V-17, V-19 |
 | D-14 | Goal on landing; `ended_short` = never landed | CURRENT | V-6 |
 | D-15 | Walls are cells; not on start/goal; `hit_wall` | CURRENT | V-2, V-7 |
+| D-16 | Square grids within the pathway range | CURRENT (R-L2e) | V-1 |
 | G-05 | 200 steps right? | Open, non-blocking; one constant | V-8 |
 | G-10 | Level updates in deployment | OUTSIDE (02) | — |
 
-**GAP:** none found. DR-01 (Appendix C) is an ambiguity with a safe interim rule, not a gap.
+**GAP:** none found. DR-01 (Appendix C), the grid-shape ambiguity, is decided by the owner: square grids only (option (a)).
 
 ## 9. Verification contract (for the future implementation; nothing here has been run)
 
@@ -313,9 +316,9 @@ Commands are those of ADR 0001 §3.2, run from the repository root. "Mandatory" 
 
 | ID | Required behaviour | Positive and negative scenarios | Seam | Required observed outcome |
 | --- | --- | --- | --- | --- |
-| V-1 | Level parse and validation (R-L1, R-L2) | One valid level per pathway; one invalid fixture per R-L2 row; unknown field; trailing data; `null` star target; a level with several errors | Table-driven unit tests | Valid accepted; each invalid case reports the expected error code at the expected path; the multi-error level reports all errors in a stable order |
+| V-1 | Level parse and validation (R-L1, R-L2) | One valid level per pathway; one invalid fixture per R-L2 row; unknown field; trailing data; `null` star target; missing required field, at least: `nesting_allowed`, `walls`, `goal`, `start.x`; a valid level without `star_target`; a level with several errors | Table-driven unit tests | Valid accepted (including the one without `star_target`); each invalid case reports the expected error code at the expected path; each missing field is rejected with a missing-field error at its path (`nesting_allowed`, `walls`, `goal`, `start.x`), never accepted as `false`, `[]` or (0, 0); the multi-error level reports all errors in a stable order |
 | V-2 | D-15 validation | Wall on start; wall on goal; duplicate wall; wall outside grid; no walls | Unit | The first four rejected with paths; no walls accepted |
-| V-3 | Program parse and validation (R-P1–R-P4, R-P6, R-P7) | Disallowed block; depth 3 (rejected at parse); nesting on a no-nesting level; `count` 1 and 10; `count`/`body` on a non-repeat; missing `body`; over `max_blocks` by one; empty program; empty repeat body | Unit | Errors with paths; empty program and empty repeat valid; depth-3 input rejected without deeper decoding |
+| V-3 | Program parse and validation (R-P1–R-P4, R-P6, R-P7) | Disallowed block; depth 3 whose `body` holds further invalid content (a depth-4 `repeat` and a block with an unknown `type`); nesting on a no-nesting level; `count` 1 and 10; `count`/`body` on a non-repeat; missing `body`; missing top-level `blocks` (`{}`); over `max_blocks` by one; empty program `{"blocks":[]}`; empty repeat body | Unit | Errors with paths; empty program and empty repeat valid; `{}` rejected with a missing-field error at path `blocks`; the depth-3 case reports the depth error at the depth-3 block's path (for example `blocks[0].body[0].body[0]`) and no error whose path lies inside that block's `body` |
 | V-4 | D-07 counting (R-P5) | The five R-P5 examples; a flat program at exactly 20 and 21 blocks on a Builder level | Unit | Exact counts; 20 valid, 21 rejected |
 | V-5 | Every outcome (R-I1–R-I7) | One case per outcome, plus nested repeat reaching the goal | Table-driven unit | Exactly one outcome; trace entries with correct step, block path, event, position and direction |
 | V-6 | D-14 | Landing on the goal mid-program with blocks left; passing beside the goal and ending | Unit + golden | `reached_goal` with the trace ending at the landing entry; `ended_short` for the other |
@@ -340,7 +343,7 @@ Mandatory: V-1 to V-19. Optional: V-20. A green GitHub Actions run (plan 01 line
 
 - **LEVEL_0** (autonomous): compiling, debugging, writing tests and fixtures, golden-file creation through the `-update` flow with the diff reviewed, in-scope repairs.
 - **LEVEL_1** (choose and record the reasoning in the completion report): package split under `internal/rules/`; Go type and function names; error-type design and error codes; the order of validation errors; duplicate-JSON-key handling; the search enumeration order and budget value; the checker's output text and directory traversal; a lower `go` directive if the runner requires it; the pinned runner label; the optional `.gitattributes` and README "Development" section.
-- **LEVEL_2** (stop and ask the owner): any third-party module, linter or action; any CI secret, write permission or trigger beyond `push`/`pull_request`; any product-visible rule not settled by the PRD or this contract (for example rejecting empty programs, non-square grids before DR-01 is answered, per-level hints, a different step limit); any change to a PRD requirement, decision or the phase boundary in §4–§5; any weaker version of an invariant in §6.
+- **LEVEL_2** (stop and ask the owner): any third-party module, linter or action; any CI secret, write permission or trigger beyond `push`/`pull_request`; any product-visible rule not settled by the PRD or this contract (for example rejecting empty programs, relaxing to non-square grids, DR-01 option (b), which needs a new owner decision; per-level hints, a different step limit); any change to a PRD requirement, decision or the phase boundary in §4–§5; any weaker version of an invariant in §6.
 
 ## 11. Completion criteria and evidence (for the future executor)
 
@@ -375,12 +378,12 @@ bec15416dece9d04442c01f5388aa754b04e3a7092fb7c703f4df03b03badeb4  docs/implement
 1c8251015e358f30f13adffa9858b79c8d064697e13e27b655f740259b563bea  docs/implementation-plan/07-packaging-and-launch-readiness.md
 ```
 
-Also used: `.gitignore` (line 15 `*.out`); the 002 handoff (§3.2, §5, §6) at `/home/meriz/Documents/Synctech.ID/Etc/goose/handoff-stepwise/002-phase-01-scope-readiness-to-adr-and-task-contract.md`; the user's `/home/meriz/.agents/AGENTS.md` (SHA-256 `e5a3858f…744a`).
+Also used: `.gitignore` (line 15 `*.out`); the 002 scope-readiness handoff (§3.2, §5, §6; a working document kept outside this repository); the owner's global agent instructions, `AGENTS.md`, also kept outside this repository (SHA-256 `e5a3858f…744a`).
 
 **Unresolved:**
-- **DR-01** (Level 2, non-blocking): non-square grids. Appendix C.
+- **DR-01** is no longer open: **decided** by the owner on 2026-12-10, option (a) square grids only, "for now" (Appendix C), and recorded in `docs/prd.md` as **D-16**. Relaxing to (b) would be a separate owner decision.
 - **G-05** (open, non-blocking): the 200-step limit. Kept as one constant.
-- **Independent review** of the D-14/D-15 PRD wording is still pending (002 handoff §6.3). The draft-specification review should confirm it.
+- **Independent review** of the D-14/D-15 PRD wording (002 handoff §6.3) is done: the independent draft-specification review (round 1, 2026-12-10) found it coherent with FR-09 and the pathway table, given start ≠ goal (R-L2h).
 
 **Known source discrepancies (reported, not edited):** plan 00 line 10 (stale toolchain; omits `.gitignore`/`LICENSE`); `prd.md` line 11 "PD-001–006" is defined nowhere; `prd.md` line 173 "Search for a valid solution" is superseded by D-08; plan 02 line 62 `order` vs PRD line 116 `position`.
 
@@ -398,7 +401,7 @@ Also used: `.gitignore` (line 15 `*.out`); the 002 handoff (§3.2, §5, §6) at 
 | F-08 no clock; deterministic budget; skip without star target | **Fixed:** deterministic budget constant; optional wall-clock cap in the CLI only, never failing; no search without a star target | R-V2, R-V3, V-15 |
 | F-09 committed golden files, not `*.out` | **Fixed:** `*.golden.json`, byte comparison | R-E3, ADR 0001 §3.5, V-11 |
 | F-10 CI split; `contents: read`; pinned actions; GitHub run needs owner push | **Fixed** in ADR 0001 §3.4; green run is an owner step | §11, V-17 |
-| F-11 empty repeat body; empty program; Explorer nesting; non-square grids | **Fixed:** empty program and empty body valid (PRD-literal, no added rule); Explorer `nesting_allowed` must be false. **Non-square: DR-01** (interim square-only) | R-P7, R-L2k, R-L2e |
+| F-11 empty repeat body; empty program; Explorer nesting; non-square grids | **Fixed:** empty program and empty body valid (PRD-literal, no added rule); Explorer `nesting_allowed` must be false. **Non-square: DR-01 decided** (owner, 2026-12-10): square only, option (a); PRD D-16 | R-P7, R-L2k, R-L2e |
 | F-12 no star target, no star | **Fixed:** literal FR-11; display advice to 04/06 | R-S3 |
 | D-14/D-15 consequences | **Fixed:** the trace ends at the landing entry; the star counts the whole program as written; position unchanged on `hit_wall`; walls unique, inside the grid, not on start/goal | R-I3, R-S2, R-L2f, R-L2g |
 
@@ -413,8 +416,9 @@ Also used: `.gitignore` (line 15 `*.out`); the 002 handoff (§3.2, §5, §6) at 
 | D-13 | GitHub Actions on the project repository from the first delivery | No secrets or write permissions (Level 2) | §3.4 | §4 item 5 | V-17, V-19 |
 | D-14 | `reached_goal` as soon as a `move` lands on the goal; later blocks do not run | `ended_short` only if the program **never** landed on the goal | — | R-I3, R-I5, R-S2 | V-6 |
 | D-15 | A wall is a blocked cell; a `move` into it ends `hit_wall` | **Not** a line between cells; start and goal **cannot** be walls | — | R-L2f, R-L2g, R-I3 | V-2, V-7 |
+| D-16 | Every grid is square (`width = height`) within the pathway range | **No** non-square grid; relaxing it needs a new owner decision | — | R-L2e | V-1 |
 
-## Appendix C — Decision request DR-01 (Level 2, non-blocking)
+## Appendix C — Decision request DR-01 (Level 2) — DECIDED
 
 - **Category:** product-visible content rule not settled by the PRD.
 - **Question:** may a level's grid be non-square (for example 5×6 for Explorer, 6×8 for Builder), or must every grid be square?
@@ -423,5 +427,6 @@ Also used: `.gitignore` (line 15 `*.out`); the 002 handoff (§3.2, §5, §6) at 
   - (a) Square only: `width = height`, within the pathway range.
   - (b) Each side independently within the pathway range.
 - **Recommendation:** (a) for now. A level valid under (a) is valid under both readings, so nothing built now can violate the PRD. The schema already has `width` and `height`, so moving to (b) later is a one-rule relaxation with no format change.
-- **If deferred:** the interim rule R-L2e (square) applies. Phase 06 authoring may raise it again if a non-square level is wanted. Nothing else in this contract depends on the answer.
+- **If deferred (history, superseded by the decision below):** the square rule R-L2e was to apply in the meantime.
+- **Decision:** option (a), square grids only: `width = height`, within the pathway range (Explorer 5–6, Builder 6–8). Provenance: owner, main session, 2026-12-10. The owner said "for now": relaxing to (b) later is possible only as a separate owner decision (Level 2, §10). The owner then had it recorded in `docs/prd.md` as **D-16** (same day). R-L2e is unchanged.
 - **Independent work still possible:** all of it.

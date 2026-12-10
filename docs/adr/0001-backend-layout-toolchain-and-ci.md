@@ -1,14 +1,15 @@
 # ADR 0001 — Backend Repository Layout, Go Toolchain and CI Baseline
 
-**Status:** Proposed / Draft — not approved. Owner approval and a commit are required before it constrains any implementation.
+**Status:** Approved by the product owner on 2026-12-10, after the independent draft-specification review (round 2: `DRAFT_SPEC_READY`) and the owner's own check. Every item marked `PROPOSED` below, including the module path `github.com/merizrizal/stepwise` and the root-module layout, is approved with it. It constrains implementation once committed.
 **Date drafted:** 2026-12-10
+**Revision:** rev 2 (2026-12-10): DSR-01..04 fixes from independent review round 1 (here: §3.2 lint-tooling citation and §3.4 `AGENTS.md` quote, DSR-01; §3.5 golden-file location, DSR-02).
 **Scope:** Engineering decisions that Phase 01 (Rules core) must fix and that later phases inherit: where the Go module lives, the Go toolchain and commands, the rules-core dependency policy, the GitHub Actions baseline, and test conventions. Nothing else.
 **Sources (basis: commit `091917ff5b256d5685ae30df3d202962188a1b12`, PRD v0.2):**
 - `docs/prd.md` (SHA-256 in §10) — "System architecture", FR-04, FR-06, FR-08–FR-10, NFR-01, NFR-06, NFR-07, SP-01–SP-05, Decisions D-01, D-03, D-08, D-13, D-14, D-15.
 - `docs/implementation-plan/00-implementation-overview.md` §00.4–§00.5, §00.10, and `01-rules-core.md` §01.3, §01.5 Step 1 and Step 4, §01.6 (both are **PROPOSED** roadmap documents, not approved architecture).
 - Plans `02`–`07` for the parts that use Phase 01 output (§9).
 - 002 scope-readiness handoff §6.1 (F-08, F-09, F-10) and §6.3.
-**Related task:** `docs/tasks/01-rules-core.md` (draft task contract, written in the same authoring unit).
+**Related task:** `docs/tasks/01-rules-core.md` (task contract, written in the same authoring unit and approved together with this ADR).
 
 Labels used: `DOCUMENTED` (read from a source file at the basis commit), `OBSERVED` (seen in the repository or local shell on 2026-12-10), `INFERRED`, `PROPOSED` (this ADR's recommendation, awaiting owner approval), `UNVERIFIED`.
 
@@ -77,7 +78,7 @@ docs/                          unchanged
   | Level check (from plan 01 Step 4 on) | `go run ./cmd/levelcheck internal/rules/testdata/levels/valid` | exit 0; warnings allowed |
   | Rules import check | see §3.3 | no forbidden import listed |
 
-- **Lint tooling (G2-L = `toolchain-only`, the default; the owner gave no G2-L answer).** Only `go vet` and `gofmt`, which ship with Go. `golangci-lint`, `staticcheck` and any other linter are **unapproved alternatives** (§4). Adopting one is a Level 2 request under the user's `AGENTS.md` ("unapproved infrastructure/dependency").
+- **Lint tooling (G2-L = `toolchain-only`, the default; the owner gave no G2-L answer).** Only `go vet` and `gofmt`, which ship with Go. `golangci-lint`, `staticcheck` and any other linter are **unapproved alternatives** (§4). Adopting one is a Level 2 request. The user's `AGENTS.md` says "Do not scaffold speculative modules, schemas, APIs, or infrastructure." and requires stopping to report when "an approved architectural constraint would need to change" (this toolchain-only rule, once approved) or when "correct completion requires expanding the approved task scope". The `specification-readiness-authority` skill's LEVEL_2 list also names "unapproved infrastructure/dependency".
 - **Where the commands are documented:** in this ADR and in the task contract §9. The implementer may also add a short "Development" section to `README.md` listing them (Level 1). It must not change any other README text.
 
 ### 3.3 Dependency policy for the rules core
@@ -110,13 +111,13 @@ One workflow file, `.github/workflows/ci.yml` (`PROPOSED` name):
   | Phase 06 (later) | The level-checker step pointed at the shipped level directory | The directory is chosen by the Phase 02/06 specifications (D-03) |
   | Phase 07 (later) | Docker image build; a check that every job gates merges | **Named only** (`07-packaging-and-launch-readiness.md` lines 32, 77–78) |
 
-- **Plan 01's "workflow passes on GitHub"** (`01-rules-core.md` line 71) needs a push. Only the owner can authorize a push (`AGENTS.md`: "Do not push … unless explicitly instructed"). The implementer proves the same commands pass locally. The green GitHub run is an owner-triggered acceptance step (task contract §11).
+- **Plan 01's "workflow passes on GitHub"** (`01-rules-core.md` line 71) needs a push. Only the owner can authorize a push (`AGENTS.md`: "Do not push, merge, deploy, or modify credentials unless explicitly instructed."). The implementer proves the same commands pass locally. The green GitHub run is an owner-triggered acceptance step (task contract §11).
 
 ### 3.5 Testing conventions
 
 - **Framework:** the standard `testing` package. Table-driven tests with named sub-tests (`t.Run`). No third-party test libraries (§3.3).
 - **Golden files** (NFR-01, 002 handoff F-09):
-  - Location: `internal/rules/testdata/golden/` (or `testdata/golden/` of the sub-package that owns the test).
+  - Location: `internal/rules/testdata/golden/`, or `testdata/golden/` of the `internal/rules/...` sub-package that owns the test (for example `internal/rules/level/testdata/golden/`). Golden files are not placed under `testdata/levels/`.
   - Name: `<case-name>.golden.json`. **Never `*.out`**: `.gitignore` line 15 ignores `*.out` (`OBSERVED`), so such files would silently not be committed.
   - Content: the canonical encoding of the run result defined in the task contract §3.6, followed by exactly one `\n`.
   - Comparison: byte for byte against the committed file. A `-update` test flag that rewrites golden files is allowed (Level 1). CI must never pass it, and a golden change must show up in the diff for review.
@@ -170,7 +171,7 @@ One workflow file, `.github/workflows/ci.yml` (`PROPOSED` name):
 
 ## 7. Open questions / required approvals
 
-- **Approval of this ADR as a whole** (owner). It includes confirming the module path `github.com/merizrizal/stepwise` and the root-module layout.
+- **Approval of this ADR as a whole** (owner): **given** on 2026-12-10 (see Status), including the module path `github.com/merizrizal/stepwise` and the root-module layout.
 - **No Level 2 question blocks this ADR.** Recorded unapproved alternatives (§4) stay unapproved unless the owner decides otherwise.
 
 ## 8. Known source discrepancies (reported, not edited)
@@ -190,7 +191,7 @@ One workflow file, `.github/workflows/ci.yml` (`PROPOSED` name):
 | `02-…` lines 31–34, `03-…` lines 102–103, `04-…` lines 37, 66, `07-…` lines 32, 77–78 | Later additions named, not specified |
 | `.gitignore` lines 15, 26 | Golden naming (`*.out` ignored), `go.work` ignored |
 | 002 handoff §6.1 F-08, F-09, F-10; §6.3 | Deterministic search budget, golden files, CI split, dependency policy |
-| `docs/tasks/01-rules-core.md` | The draft task contract that uses these conventions |
+| `docs/tasks/01-rules-core.md` | The approved task contract that uses these conventions |
 
 ## 10. Source identity
 

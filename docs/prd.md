@@ -8,7 +8,7 @@
 
 **Project name:** Stepwise
 
-**Status:** Approved and accepted by the product owner as the current product-requirements baseline. Version 0.2 adds the owner decisions D-03 to D-13 from the 10 December 2026 review of this PRD and its implementation plan, and D-14 and D-15 from the Phase 01 scope-readiness review on the same day (see "Decisions"). Version 0.1 (8 December 2026) is the previous approved baseline. PD-001–006 are retained; the new and clarified behavioral constraints in this revision are approved product requirements. PRD approval is not approval of an architecture, implementation contract, implementation or deployment.
+**Status:** Approved and accepted by the product owner as the current product-requirements baseline. Version 0.2 adds the owner decisions D-03 to D-13 from the 10 December 2026 review of this PRD and its implementation plan, D-14 and D-15 from the Phase 01 scope-readiness review, and D-16 from the Phase 01 draft-specification review, all on the same day (see "Decisions"). Version 0.1 (8 December 2026) is the previous approved baseline. PD-001–006 are retained; the new and clarified behavioral constraints in this revision are approved product requirements. PRD approval is not approval of an architecture, implementation contract, implementation or deployment.
 
 ## Overview
 
@@ -36,7 +36,7 @@ Both pathways share one block language, one interpreter and one level format; th
 | Aspect | Explorer (ages 6–9) | Builder (ages 9–12) |
 | --- | --- | --- |
 | Block labels | Icons only, read-aloud audio optional later | Icon plus a short word ("move", "turn left") |
-| Grid size | 5×5 to 6×6 | 6×6 to 8×8 |
+| Grid size | 5×5 to 6×6, square (D-16) | 6×6 to 8×8, square (D-16) |
 | Blocks unlocked | Move, turn left, turn right; repeat from level 9 | All of Explorer, repeat from level 4, nested repeat from level 9 |
 | Max program length | 12 blocks | 20 blocks |
 | Code preview | None | Read-only text view of the program, e.g. `repeat 3 { move() }` |
@@ -196,6 +196,7 @@ The chunks run from pure logic outward, so each one builds on behaviour already 
 - **D-13** CI: GitHub Actions on the project repository, starting with the first delivery. Decided 2026-12-10.
 - **D-14** Goal check: a run ends `reached_goal` as soon as a `move` lands on the goal, and the blocks after it do not run; `ended_short` means the program finished without ever landing on the goal. Decided 2026-12-10.
 - **D-15** Wall model: a wall is a blocked cell, not a line between cells; the start and goal cannot be wall cells, and a `move` into a wall cell ends the run with `hit_wall`. Decided 2026-12-10.
+- **D-16** Grid shape: every level grid is square (width equals height), within its pathway's range: 5×5 or 6×6 for Explorer, 6×6, 7×7 or 8×8 for Builder. Decided 2026-12-10 for now; allowing non-square grids would need a new decision.
 
 **Accepted risks**
 

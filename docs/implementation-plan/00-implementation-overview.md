@@ -4,7 +4,7 @@
 **Roadmap status:** ROADMAP_READY_FOR_SCOPE_REVIEW
 **Authoritative sources and revision:**
 - Stepwise — MVP PRD **v0.2** (2026-12-10), `docs/prd.md`.
-- Owner decisions D-01 to D-15, all written into the PRD's "Decisions" section. D-01 (React) and D-02 (levels read from the database) date from 2026-12-08; D-03 to D-13 come from the 2026-12-10 review of the PRD and this plan; D-14 (goal check) and D-15 (wall model) come from the 2026-12-10 Phase 01 scope-readiness review.
+- Owner decisions D-01 to D-16, all written into the PRD's "Decisions" section. D-01 (React) and D-02 (levels read from the database) date from 2026-12-08; D-03 to D-13 come from the 2026-12-10 review of the PRD and this plan; D-14 (goal check) and D-15 (wall model) come from the 2026-12-10 Phase 01 scope-readiness review; D-16 (square grids) comes from the 2026-12-10 Phase 01 draft-specification review.
 - No ADRs, architecture docs or approved task contracts exist yet. The PRD architecture diagram (embedded node) was not inspected.
 
 **Repository/project state:** New project. The repository contains only `README.md` and `docs/`; git on `main` with a GitHub remote (`origin`). No `.github/` workflows yet; CI will use GitHub Actions (D-13). Toolchain observed when this plan was first written: Go 1.24.7, Node 22, Docker 29, git 2.43; no `sqlite3` CLI.
@@ -165,7 +165,7 @@ Further decisions from the same review: D-04 (level versions never take away a s
 
 ## 00.11 Source Alignment
 
-The PRD v0.2 now records D-01 to D-15, the `levels` table, the `language` column and the two new endpoints. The source conflict noted in the first version of this plan (levels as repository files vs D-02) is resolved by D-03. No known conflict remains between the PRD and this plan.
+The PRD v0.2 now records D-01 to D-16, the `levels` table, the `language` column and the two new endpoints. The source conflict noted in the first version of this plan (levels as repository files vs D-02) is resolved by D-03. No known conflict remains between the PRD and this plan.
 
 ## 00.12 Next Governance Gate
 
