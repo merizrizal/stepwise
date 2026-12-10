@@ -28,7 +28,7 @@
 - **Approval and preflight evidence:**
   - Task 01 and ADR 0001 Status lines read "Approved by the product owner on 2026-12-10, after the independent draft-specification review (round 2: `DRAFT_SPEC_READY`) and the owner's own check". `DOCUMENTED`.
   - Both were committed in `a6cdd91`. `OBSERVED`.
-  - **No implementation preflight has run**; it is a required later gate (§12).
+  - **Implementation preflight:** `PREFLIGHT_PASS` on 2026-12-10, at base `3f130e3`, in a separate session (§13).
 
 Smallest meaningful outcome within this scope:
 
@@ -874,7 +874,7 @@ Do not check these during planning.
 The planner does not run this prompt. Prerequisites:
 1. Owner approval: **given** on 2026-12-10 (§1). No independent plan review was run.
 2. The owner commits this plan.
-3. An implementation preflight with `specification-readiness-authority` in Implementation preflight mode, on the committed Task 01, ADR 0001 and this plan.
+3. An implementation preflight with `specification-readiness-authority` in Implementation preflight mode, on the committed Task 01, ADR 0001 and this plan: **done**, `PREFLIGHT_PASS` on 2026-12-10 (§13).
 4. A separate execution authorization.
 
 Conservative Chunk 0-only prompt (mode `single-chunk`). Continuous-loop mode must be requested explicitly, and only where real fresh-session orchestration exists.
@@ -892,3 +892,66 @@ repository at <location supplied by the owner>; ask before creating a handoff).
 Capability C-EXT (action SHA lookup): <granted with the exact plan §8.2 wording | not granted>.
 Do not push, commit, or create any file outside task §4.
 ```
+
+## 13. Implementation Preflight Record
+
+Recorded at the owner's request on 2026-12-10. This is a record of the verdict. It is not an execution authorization.
+
+- **Mode and pass:** `specification-readiness-authority`, Implementation preflight, `INITIAL` pass, round 1. It ran in a fresh session, separate from the session that wrote this plan; no subagent was used.
+- **Base:** `main` at `3f130e324237fee62a662710ef4627f1bd9897a6`, tree `c3abfec77ce7dbed0190bfbebcf78bfc3d11c3dd`. The working tree was clean, with no staged, unstaged, untracked or ignored files and no stash. 15 tracked files. `OBSERVED`.
+- **Toolchain:** `go version go1.27.4 linux/amd64`, `git version 2.56.1`. `OBSERVED`.
+- **Reviewed content:** the §2 hash block plus this plan at SHA-256 `818c1f8a80cac5b38ecb88a2ddf5ec80989ad53f031fe41ba05930e88f872f8d` (894 lines). Plain `sha256sum -c` gave 15 of 15 OK, both before and after the review. No drift.
+  - The historical hashes in ADR §10 and task §12 belong to the drafting basis `091917f`. The diff from `091917f` to `3f130e3` changes the PRD only by adding D-16. D-07, D-08, D-14 and D-15 are unchanged, so INV-6 holds.
+- **Later change to this file:** this §13, the §1 preflight bullet and §12 item 3 were added after the preflight, to record its result. They change no rule, chunk, scope, coverage or policy. A later drift check should read that diff and classify it as record-only.
+
+### 13.1 Gates (skill §2C)
+
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Task approved (distinct from Git state) | PASS | Task 01 line 3, ADR 0001 line 3 and this plan §1 record owner approval on 2026-12-10, consistent with each other |
+| Task committed | PASS | `git ls-files --error-unmatch` succeeds and `git diff HEAD --` is empty for the task, the ADR and this plan (`a6cdd91`, `3f130e3`) |
+| Reviewed contract and source freshness | PASS | 15 of 15 hashes OK; no drift |
+| Base identified | PASS | `3f130e3`, clean tree |
+| Complete document, including the ending | PASS | Task 01 (432 lines, through Appendix C) and this plan (894 lines, through §12) read in full; ADR and PRD read in full; no `TODO`/`TBD` |
+| Objectives and outcomes | PASS | Task §1, outcomes 1–5 |
+| Scope and exclusions | PASS | Task §4, §5; this plan §3 |
+| Acceptance and verification | PASS | Task §9 (V-1..V-19 mandatory, V-20 optional) and §11 |
+| Architecture and security | PASS | ADR §3.1–§3.5; INV-1..INV-9 (import ban, standard library only, `contents: read`, full-SHA pinning, no secrets, no personal data) |
+| Prior implementation dependencies | PASS | New project: no `go.mod`, `go.sum`, `internal/`, `cmd/`, `.github/` or `.gitattributes`, on disk or tracked. `OBSERVED` |
+| No blocking contradiction or missing Level 2 decision | PASS | G-05 (non-blocking, `MaxSteps = 200`), D-16 ("for now") and G-10 (Phase 02) are recorded. K-10 discrepancies do not affect Phase 01 |
+
+### 13.2 Plan-against-contract checks
+
+- **Coverage:** no finding. Every task §3 rule ID, INV-1..9 and V-1..V-20 has an implementing chunk and a proving chunk. Checked against the chunk bodies for R-L1 (Chunk 5), R-P2 (3), R-I2 (8), R-E3 (10), R-V3 (12), R-C3 (13) and R-K4 (14).
+- **Fidelity:** no finding. DA-1..DA-17 are Level 1 choices or inferences already inside Task 01.
+  - **K-6 judgement:** consistent. R-P1 and task §7 require malformed JSON to be rejected as a parse error, so a syntax error anywhere in the document is a document-level parse error. R-P2's "no error from inside that body" concerns decoding and validating the body. Either way the program is rejected and yields no outcome. The V-3 depth-3 test input is well-formed JSON.
+- **Scope:** no finding. The optional `.gitattributes` line and README section fall under task §4 item 6. DA-10 keeps the duplicate-pair fixture inside the §4 paths or a temporary test directory, never `valid/`.
+  - **Handoff location:** sound. Task §11 item 5 allows only the §4 files in the repository. The executor policy makes the handoff location configurable and keeps the handoff requirement itself fixed.
+- **Order and compile-safety:** no blocking finding. The import check comes first (Chunk 1), golden files follow the encoding (10 after 9), the client form ships with its allowlist test (13), the search budget is deterministic (12), and the CI checker step comes after the command exists (15 after 14).
+- **Executor compatibility:** no blocking finding. Ladder heading, Chunk 0, consecutive Chunks 0–16, per-chunk fields with §8.1 and §8.3 for post-work and handoff, a final verification chunk, a retry budget of 2, mode `UNSELECTED`.
+- **Capability Readiness:** not blocking.
+  - C-EXT is operational: ADR §3.4 has the implementer resolve the SHAs at implementation time, and the executor's dependency-acquisition rules stop Chunk 2 before any network use.
+  - C-RUN has the ADR §3.2 fallback. C-GH is an owner step (task §11). C-RACE affects only the optional V-20. C-SESS depends on the mode.
+- **Privacy:** no finding. `git grep` for local paths and machine details finds nothing at HEAD.
+
+### 13.3 Non-blocking findings
+
+Each is closed in the execution instruction. None needs another document change.
+
+| ID | Finding | Closure |
+| --- | --- | --- |
+| PF-01 | Chunk 16 checks the full diff from base `a6cdd91`. From that base, the diff would include this plan, which is outside task §4 | Use the HEAD recorded at Chunk 0 as the diff base for the §11 item 5 scope audit |
+| PF-02 | The §8.3 per-chunk drift check covers the PRD, ADR and task hashes only | Also check this plan's hash, as stated in the execution instruction |
+| PF-03 | DA-11 allows a CI-only import check. While C-EXT is pending, Chunks 3–14 would then have no local import guard | Prefer the Go-test form of the import check (Level 1) |
+| PF-04 | DA-5 covers duplicate JSON keys for level JSON (R-L1), not program JSON | The executor chooses and documents duplicate-key behaviour for programs as well (Level 1, task §10) |
+
+### 13.4 Inputs the owner gives in the execution instruction
+
+1. The execution mode: `single-chunk` (recommended) or `continuous-loop`.
+2. The handoff and evidence location, outside this repository.
+3. The C-EXT decision: grant the §8.2 lookup before Chunk 2, or authorize Chunks 3–14 first.
+4. The PF-01..PF-04 closures above.
+
+**Meaning of the verdict:** a separately authorized `chunked-implementation` run may proceed without routine permission-seeking. The verdict does not authorize edits, a push, a merge or a deployment.
+
+**Verdict:** `PREFLIGHT_PASS`
