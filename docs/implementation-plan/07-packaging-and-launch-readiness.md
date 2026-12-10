@@ -2,8 +2,9 @@
 
 **Phase boundary:** PROPOSED.
 **Authority:** This file is a roadmap phase, not an approved implementation task contract.
-**Source requirements:** PRD rev 20 — NFR-03, NFR-06, NFR-07 (CI), NFR-08; SP-01 to SP-06 review; PRD "The MVP is done when" (all nine items); PRD suggested chunk 10.
-**Decision gaps:** **G-08** CI provider and remote repository; **G-09** play-test location and facilitator.
+**Source requirements:** PRD v0.2 (`docs/prd.md`) — NFR-03, NFR-06, NFR-07 (CI), NFR-08; SP-01 to SP-06 review; PRD "The MVP is done when" (all nine items); PRD suggested chunk 10.
+**Decisions applied:** D-12 (play-test protocol), D-13 (GitHub Actions, started in Phase 01).
+**Decision gaps:** G-10 affects how the image runs the level import; decided in the Phase 02 spec.
 
 ## 07.1 Goal
 
@@ -19,8 +20,8 @@ CI: tests + level checks + translation check -> Docker image (API + frontend)
 ## 07.2 Estimate
 
 ```text
-2.5–4.5 engineer-days
-15–27 focused hours (excludes waiting time to arrange play tests)
+2.5–4 engineer-days
+15–24 focused hours (excludes waiting time to arrange play tests)
 ```
 
 ## 07.3 Scope
@@ -28,9 +29,9 @@ CI: tests + level checks + translation check -> Docker image (API + frontend)
 Included:
 
 * Multi-stage Docker build serving the API and the built frontend; SQLite on a mounted volume.
-* CI pipeline running Go tests, frontend tests, translation coverage and level validation/solvability.
+* Completing the GitHub Actions workflow started in Phase 01: Docker image build, and a check that every job gates merges.
 * Privacy review against SP-01 to SP-06; device and browser check.
-* Play tests with at least one child from each age group.
+* Play tests under the D-12 protocol: at least one child from each age group, ideally three.
 
 Excluded:
 
@@ -39,7 +40,7 @@ Excluded:
 ## 07.4 Assumptions
 
 - [ ] The image runs as a non-root user and needs no external network at runtime.
-- [ ] A parent or guardian is present and consents for each play-test session; no personal data about the children is recorded.
+- [ ] A parent or guardian is present and gives verbal consent for each play-test session; notes only, with no video, audio, photos, names or schools (D-12).
 
 ## 07.5 Ordered Tasks
 
@@ -55,7 +56,7 @@ Estimate:
 Tasks:
 
 - [ ] Build the Go server and the React app in separate stages; copy both into a small runtime image.
-- [ ] Mount the SQLite file on a volume; run migrations and level import at startup per G-01.
+- [ ] Mount the SQLite file on a volume; run migrations and the level import as decided for G-10 in the Phase 02 spec; the drift guard runs at startup (D-03).
 - [ ] Add a container health check using `/healthz`.
 
 Done when:
@@ -67,15 +68,14 @@ Done when:
 Estimate:
 
 ```text
-0.5–1 engineer-day
-3–6 hours
+0.5 engineer-day
+3 hours
 ```
 
 Tasks:
 
-- [ ] Choose the CI provider and remote (G-08).
-- [ ] Run Go tests, frontend tests, translation check, level validation and solvability on every change; fail the build on any failure.
-- [ ] Build the Docker image in CI.
+- [ ] Confirm the GitHub Actions workflow runs Go tests, frontend tests, translation check, level validation and solvability on every change, and fails on any failure (D-13).
+- [ ] Add the Docker image build to the workflow.
 
 Done when:
 
@@ -111,8 +111,9 @@ Estimate:
 
 Tasks:
 
-- [ ] Run play tests with at least one child aged 6–9 and one aged 9–12 (G-09).
-- [ ] Record only whether each child finished the first five levels without adult help, and anonymous observations.
+- [ ] The product owner runs play tests with children of family or friends: at least one child aged 6–9 and one aged 9–12, ideally three per group (D-12).
+- [ ] The adult may open the app and hand over the device; any later help is logged as help.
+- [ ] Record only age band, pathway, levels finished, where the child got stuck, and help given with a timestamp.
 - [ ] Walk the nine PRD done-criteria and record evidence for each.
 
 Done when:
@@ -131,7 +132,7 @@ This phase is done when:
 
 | Risk | Mitigation |
 | ---- | ---------- |
-| Play tests are hard to schedule | Arrange G-09 early, while Phases 02–05 are being built |
+| Play tests are hard to schedule | Schedule the D-12 sessions while Phases 02–05 are being built |
 | Play tests expose usability problems late | Run a short informal test after Phase 05 with level 1–3 |
 | Collecting data about children during tests | Record outcomes only, no names, photos or recordings |
 
@@ -140,9 +141,9 @@ This phase is done when:
 | Requirement / AC source | Proposed phase responsibility | Existing accepted behavior / justified deferral | Risk or unapproved decision |
 | --- | --- | --- | --- |
 | NFR-06 | Docker image and volume | — | — |
-| NFR-07 | CI | Tests from 01–06 | G-08 |
+| NFR-07 | CI completed with the Docker build | Workflow from 01, frontend jobs from 04 | D-13 |
 | NFR-08 | Health check in container | Logs/healthz from 03 | — |
 | SP-01 … SP-06 | Final review | Built in 03–05 | — |
-| DoD items 1–9 | Evidence walk-through | Most produced in earlier phases | G-09 |
+| DoD items 1–9 | Evidence walk-through | Most produced in earlier phases | D-12 |
 
 A scope-ready verdict and a separately approved task contract are still required before implementation.

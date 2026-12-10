@@ -2,8 +2,9 @@
 
 **Phase boundary:** PROPOSED.
 **Authority:** This file is a roadmap phase, not an approved implementation task contract.
-**Source requirements:** PRD rev 20 — Goal (15 levels per pathway, pacing), Users and pathways table (unlock levels for repeat and nested repeat, grid sizes), FR-05, FR-06, FR-12 (hint text), FR-15 (both languages); PRD DoD items 1 and 7; PRD suggested chunk 9.
-**Decision gaps:** G-01 (form in which levels are authored and imported), G-05 (step limit confirmed by real levels).
+**Source requirements:** PRD v0.2 (`docs/prd.md`) — Goal (15 levels per pathway, pacing), Users and pathways table (unlock levels for repeat and nested repeat, grid sizes), FR-05, FR-06, FR-12 (hint text), FR-15 (both languages); PRD DoD items 1 and 7; PRD suggested chunk 9.
+**Decisions applied:** D-03 (levels authored as versioned JSON in the repository and imported into the DB), D-04 (new version vs new level ID), D-07 (block counting), D-08 (reference solution per level).
+**Decision gaps:** G-05 (step limit confirmed by real levels).
 
 ## 06.1 Goal
 
@@ -12,7 +13,7 @@ All 30 levels and all hints, in Bahasa Indonesia and English, each level validat
 Target outcome:
 
 ```text
-level designs -> definitions -> validation + solvability -> imported to DB
+level designs -> JSON in repo with reference solutions -> CI validation + solvability -> imported to DB
   -> hints per outcome and age in both languages -> no missing keys
 ```
 
@@ -73,8 +74,9 @@ Estimate:
 
 Tasks:
 
-- [ ] Author all 30 level definitions in the agreed format (G-01).
-- [ ] Run validation and the solvability check on every level; set star targets from the shortest solution found.
+- [ ] Author all 30 level definitions as JSON in the repository, each with a reference solution (D-03, D-08).
+- [ ] Set star targets from the shortest reference solution, counted with the D-07 rule; review any advisory-search warning about a shorter program.
+- [ ] Run validation and the solvability check on every level in CI.
 - [ ] Record the longest step count of any intended solution to confirm or challenge the 200-step limit (G-05).
 
 Done when:
@@ -115,6 +117,8 @@ This phase is done when:
 | Difficulty jumps that stop children | Purpose table first; play test in 07 |
 | Indonesian text written at the wrong reading level | Native-speaker review |
 | Levels are solvable but not by the intended concept (e.g. loops not needed) | Max length and star targets that make the concept worth using |
+| A wrong reference solution or a too-easy star target | CI replay fails wrong solutions; advisory search warns about easy stars (D-08) |
+| Changing a released level confuses players | Small fixes as a new version; significant redesigns as a new level ID (D-04) |
 
 ## 06.8 Proposed Requirement Coverage and Handoff
 
@@ -122,7 +126,7 @@ This phase is done when:
 | --- | --- | --- | --- |
 | Goal: 15 levels per pathway | All 30 levels | — | — |
 | FR-05 | Ordered levels | Unlock logic in 03 | — |
-| FR-06 | Every level checked | Checker in 01, import in 02 | G-01 |
+| FR-06 | Every level checked | Checker in 01, import in 02 | D-03, D-08 |
 | FR-12 | Hint text | Display in 05 | — |
 | FR-15 | Both languages | Mechanism in 04 | — |
 | DoD items 1, 7 | Verified here | — | — |

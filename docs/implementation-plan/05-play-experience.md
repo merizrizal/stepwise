@@ -2,8 +2,9 @@
 
 **Phase boundary:** PROPOSED.
 **Authority:** This file is a roadmap phase, not an approved implementation task contract.
-**Source requirements:** PRD rev 20 — Users and pathways table (labels, program length, code preview, feedback, reading load), core loop, FR-07 (editor), FR-10, FR-11 (display), FR-12 (display), NFR-03, NFR-04; PRD suggested chunks 7–8.
-**Decision gaps:** G-03 (block counting shown to the child must match the server).
+**Source requirements:** PRD v0.2 (`docs/prd.md`) — Users and pathways table (labels, program length, code preview, feedback, reading load), core loop, FR-07 (editor), FR-10, FR-11 (display), FR-12 (display), NFR-03, NFR-04; PRD suggested chunks 7–8.
+**Decisions applied:** D-07 (block counting and nesting depth; the editor's counter must match the server).
+**Decision gaps:** None blocking.
 
 ## 05.1 Goal
 
@@ -77,8 +78,8 @@ Tasks:
 
 - [ ] Palette shows only the level's allowed blocks, with Explorer icon-only and Builder icon-plus-word labels.
 - [ ] Drag, drop, reorder and remove blocks with touch and mouse; set a repeat count 2–9.
-- [ ] Allow nesting only when the level allows it, up to the agreed depth (G-03).
-- [ ] Show a block counter using the agreed counting rule and stop adding at the max length.
+- [ ] Allow nesting only when the level allows it, up to depth 2 (D-07).
+- [ ] Show a block counter using the D-07 rule (every block counts once, `repeat` counts as one) and stop adding at the max length.
 - [ ] Builder only: read-only code preview, e.g. `repeat 3 { move() }`.
 
 Done when:
@@ -118,7 +119,7 @@ This phase is done when:
 | Risk | Mitigation |
 | ---- | ---------- |
 | Drag and drop of nested blocks is hard for 6-year-olds on tablets | Large targets, tap-to-add fallback, early informal testing |
-| Counter in the editor disagrees with the server's block count | One documented counting rule (G-03), shared test cases |
+| Counter in the editor disagrees with the server's block count | One documented counting rule (D-07), shared test cases |
 | Animation timing bugs hide the real outcome | Drive playback only from trace entries; test with recorded traces |
 
 ## 05.8 Proposed Requirement Coverage and Handoff
@@ -126,7 +127,7 @@ This phase is done when:
 | Requirement / AC source | Proposed phase responsibility | Existing accepted behavior / justified deferral | Risk or unapproved decision |
 | --- | --- | --- | --- |
 | Pathway table | Labels, length caps, preview, feedback styles | — | — |
-| FR-07 | Editor for the block set | Rules in 01 | G-03 |
+| FR-07 | Editor for the block set | Rules in 01 | D-07 |
 | FR-10 | Trace playback only | — | — |
 | FR-11, FR-12 | Star and hint display | Text in 06 | — |
 | NFR-03, NFR-04 | Touch, mouse, non-colour cues | Final check in 07 | — |
