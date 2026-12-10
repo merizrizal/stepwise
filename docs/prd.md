@@ -8,7 +8,7 @@
 
 **Project name:** Stepwise
 
-**Status:** Approved and accepted by the product owner as the current product-requirements baseline. Version 0.2 adds the owner decisions D-03 to D-13 from the 10 December 2026 review of this PRD and its implementation plan (see "Decisions"). Version 0.1 (8 December 2026) is the previous approved baseline. PD-001–006 are retained; the new and clarified behavioral constraints in this revision are approved product requirements. PRD approval is not approval of an architecture, implementation contract, implementation or deployment.
+**Status:** Approved and accepted by the product owner as the current product-requirements baseline. Version 0.2 adds the owner decisions D-03 to D-13 from the 10 December 2026 review of this PRD and its implementation plan, and D-14 and D-15 from the Phase 01 scope-readiness review on the same day (see "Decisions"). Version 0.1 (8 December 2026) is the previous approved baseline. PD-001–006 are retained; the new and clarified behavioral constraints in this revision are approved product requirements. PRD approval is not approval of an architecture, implementation contract, implementation or deployment.
 
 ## Overview
 
@@ -62,7 +62,7 @@ The core loop is: pick a level, build a program from blocks, press Run, watch th
 
 **Levels**
 
-- **FR-04** Levels are defined as versioned JSON: grid size, walls, start position and direction, goal, allowed blocks, max program length, an optional star target (fewest blocks) and a reference solution. Level definitions are authored as JSON files in the repository under version control (D-03). The reference solution is never sent to the client.
+- **FR-04** Levels are defined as versioned JSON: grid size, walls (each wall is a blocked cell, D-15), start position and direction, goal, allowed blocks, max program length, an optional star target (fewest blocks) and a reference solution. Level definitions are authored as JSON files in the repository under version control (D-03). The reference solution is never sent to the client.
 - **FR-05** Each pathway has 15 levels, unlocked in order; the next level unlocks when the current one is solved.
 - **FR-06** A level is proven solvable when its reference solution reaches the goal within the max program length and, if the level has a star target, within the star target (D-08). CI rejects any level definition that fails schema validation or this check. The import command that loads levels into the database runs the same checks and rejects the whole import on any failure. The server refuses to start if a level in the database differs from its definition in the repository (D-03).
 
@@ -70,7 +70,7 @@ The core loop is: pick a level, build a program from blocks, press Run, watch th
 
 - **FR-07** The block set is `move`, `turn_left`, `turn_right` and `repeat(n){…}` with n from 2 to 9; nested repeat only where the level allows it, to a maximum depth of 2 (a repeat inside a repeat). Program length and star targets count every block once, and a `repeat` counts as one block in addition to the blocks inside it: `repeat 3 { move, turn_left }` is 3 blocks (D-07). The editor and the server use the same counting rule.
 - **FR-08** The client sends the program to the server; the Go interpreter runs it and returns an execution trace: one entry per step with position, direction and event.
-- **FR-09** Every run ends in exactly one outcome: `reached_goal`, `hit_wall`, `left_grid`, `ended_short` (program finished away from the goal) or `step_limit` (more than 200 steps).
+- **FR-09** Every run ends in exactly one outcome: `reached_goal`, `hit_wall`, `left_grid`, `ended_short` (program finished away from the goal) or `step_limit` (more than 200 steps). A run ends `reached_goal` as soon as a `move` lands on the goal; any remaining blocks do not run (D-14). A `move` into a wall cell ends the run with `hit_wall` (D-15).
 - **FR-10** The client animates the trace; it never decides the outcome itself.
 - **FR-11** A run that reaches the goal with no more blocks than the star target earns a star.
 
@@ -194,6 +194,8 @@ The chunks run from pure logic outward, so each one builds on behaviour already 
 - **D-11** Language: saved per profile, with the last language used as the device default. Decided 2026-12-10.
 - **D-12** Play tests: run by the product owner with children of family or friends, at least one and ideally three per age group; a parent gives verbal consent and is present; notes only, with no video, audio, photos, names or schools; the adult may open the app and hand over the device, and any later help is logged as help; sessions are scheduled early in the packaging phase. Decided 2026-12-10.
 - **D-13** CI: GitHub Actions on the project repository, starting with the first delivery. Decided 2026-12-10.
+- **D-14** Goal check: a run ends `reached_goal` as soon as a `move` lands on the goal, and the blocks after it do not run; `ended_short` means the program finished without ever landing on the goal. Decided 2026-12-10.
+- **D-15** Wall model: a wall is a blocked cell, not a line between cells; the start and goal cannot be wall cells, and a `move` into a wall cell ends the run with `hit_wall`. Decided 2026-12-10.
 
 **Accepted risks**
 

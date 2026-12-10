@@ -4,7 +4,7 @@ Stepwise is a browser game where children aged 6–12 learn programming by arran
 
 The project also serves as a test bed for the CDAE workflow: the core logic has precise contracts, and the product side has the ambiguity that specification review has to resolve.
 
-> **Status:** Planning. This repository holds only documentation so far. The PRD is approved (v0.2, 10 December 2026, with owner decisions D-01 to D-13). The implementation plan is a **proposed** roadmap: it does not authorize any code changes. No phase has an approved task contract yet.
+> **Status:** Planning. This repository holds only documentation so far. The PRD is approved (v0.2, 10 December 2026, with owner decisions D-01 to D-15). The implementation plan is a **proposed** roadmap: it does not authorize any code changes. No phase has an approved task contract yet.
 
 ## Documentation
 
@@ -56,7 +56,7 @@ Recommended order: 01 → 02 → 03 → 04 → 05 → 07. Phase 06 can run in pa
 
 ## Open decisions
 
-Decisions D-01 to D-13 are recorded in the [PRD](docs/prd.md) under "Decisions". Two questions remain open (see the [overview, section 00.10](docs/implementation-plan/00-implementation-overview.md#0010-decision-gaps)):
+Decisions D-01 to D-15 are recorded in the [PRD](docs/prd.md) under "Decisions". Two questions remain open (see the [overview, section 00.10](docs/implementation-plan/00-implementation-overview.md#0010-decision-gaps)):
 
 - **G-05:** whether the 200-step limit is right for 8×8 grids with nested loops. Confirmed with the Phase 06 level designs; does not block anything.
 - **G-10:** how a new level version reaches a running deployment without a new Docker image. To be decided in the Phase 02 spec.

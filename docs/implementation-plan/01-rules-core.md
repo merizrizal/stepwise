@@ -3,7 +3,7 @@
 **Phase boundary:** PROPOSED.
 **Authority:** This file is a roadmap phase, not an approved implementation task contract.
 **Source requirements:** PRD v0.2 (`docs/prd.md`) — Goals (solvable, deterministic), FR-04, FR-06 (validation and solvability logic), FR-07, FR-08 (interpreter), FR-09, FR-11 (star computation), NFR-01, NFR-07 (interpreter tests); PRD suggested chunks 1–3.
-**Decisions applied:** D-07 block counting and nesting depth (G-03); D-08 reference-solution proof (G-04); D-03 level definitions as JSON in the repository; D-13 GitHub Actions CI from this phase (G-08).
+**Decisions applied:** D-07 block counting and nesting depth (G-03); D-08 reference-solution proof (G-04); D-03 level definitions as JSON in the repository; D-13 GitHub Actions CI from this phase (G-08); D-14 goal check on landing; D-15 walls as blocked cells.
 **Decision gaps:** G-05 step limit (non-blocking).
 
 ## 01.1 Goal
@@ -45,8 +45,8 @@ Excluded:
 
 - [ ] Grid coordinates, directions and step semantics can be fixed in the spec without owner input (e.g. origin top-left, `move` attempts one cell forward).
 - [ ] A step is one executed primitive block (`move`, `turn_left`, `turn_right`); `repeat` itself is not a step. To be confirmed in the spec.
-- [ ] Walls block movement between or into cells as the spec defines; the PRD only says "walls".
-- [ ] The goal check happens after each `move`, so a run ends `reached_goal` as soon as the character reaches the goal. To be confirmed.
+- [ ] Walls are blocked cells (D-15): a `move` into a wall cell ends the run with `hit_wall`, and the start and goal cannot be wall cells.
+- [ ] The goal check happens after each `move`, so a run ends `reached_goal` as soon as the character lands on the goal and the remaining blocks do not run (D-14).
 - [ ] Block counting is fixed by D-07: every block counts once, `repeat` counts as one block in addition to its body, so `repeat 3 { move, turn_left }` is 3 blocks; nesting depth at most 2.
 
 ## 01.5 Ordered Tasks
@@ -157,7 +157,7 @@ This phase is done when:
 
 | Requirement / AC source | Proposed phase responsibility | Existing accepted behavior / justified deferral | Risk or unapproved decision |
 | --- | --- | --- | --- |
-| FR-04 | Level type with reference solution, parsing, versioning, validation | — | Wall model not defined in PRD |
+| FR-04 | Level type with reference solution, parsing, versioning, validation | — | D-15 wall model |
 | FR-06 | Validation and solvability logic; CI check | Import and drift guard in 02 | D-03, D-08 |
 | FR-07 | AST and program validation | Editor UI in 05 | D-07 |
 | FR-08 | Interpreter and trace | HTTP in 03 | — |
