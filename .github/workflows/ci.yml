@@ -33,3 +33,5 @@ jobs:
       # The import check runs inside the test step.
       - name: Test
         run: go test ./...
+      - name: Level check
+        run: go run ./cmd/levelcheck internal/rules/testdata/levels/valid

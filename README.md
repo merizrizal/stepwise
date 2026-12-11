@@ -56,6 +56,18 @@ Recommended order: 01 → 02 → 03 → 04 → 05 → 07. Phase 06 can run in pa
 
 **Next gate:** a single implementation plan for Phase 01 (Rules core), then an implementation preflight. Implementation needs its own authorization.
 
+## Development
+
+Run these from the repository root with the Go version named in `go.mod`. The CI workflow runs the same checks.
+
+| Purpose | Command | Passes when |
+| --- | --- | --- |
+| Build | `go build ./...` | exits 0 |
+| Test | `go test ./...` | exits 0; the import check runs as part of this command |
+| Vet | `go vet ./...` | exits 0 |
+| Format check | `gofmt -l .` | prints nothing |
+| Level check | `go run ./cmd/levelcheck internal/rules/testdata/levels/valid` | exits 0; warnings are allowed |
+
 ## Open decisions
 
 Decisions D-01 to D-16 are recorded in the [PRD](docs/prd.md) under "Decisions". Two questions remain open (see the [overview, section 00.10](docs/implementation-plan/00-implementation-overview.md#0010-decision-gaps)):
