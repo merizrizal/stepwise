@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "builder-turns-and-repeat",
+  "version": 1,
+  "pathway": "builder",
+  "grid": { "width": 6, "height": 6 },
+  "walls": [ { "x": 4, "y": 4 } ],
+  "start": { "x": 0, "y": 0, "direction": "east" },
+  "goal": { "x": 2, "y": 2 },
+  "allowed_blocks": ["move", "turn_left", "turn_right", "repeat"],
+  "nesting_allowed": true,
+  "max_blocks": 20,
+  "star_target": 5,
+  "solution": { "blocks": [
+    { "type": "repeat", "count": 2, "body": [ { "type": "move" } ] },
+    { "type": "turn_right" },
+    { "type": "repeat", "count": 2, "body": [ { "type": "move" } ] }
+  ] }
+}
