@@ -27,6 +27,9 @@ const (
 // when a level fails, and 2 for a usage error. Every file is read before the report
 // is written, so a usage error leaves stdout empty.
 func runCheck(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 2 && args[0] == treeFlag {
+		return runTree(args[1], stdout, stderr)
+	}
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usageText)
 		return exitUsage
