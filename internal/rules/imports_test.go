@@ -352,3 +352,82 @@ func TestDirectCheckFailsOnForbiddenImportInAnotherModule(t *testing.T) {
 		t.Fatalf("want exactly one violation for the clock package, got %q", violations)
 	}
 }
+
+// moduleImportViolations returns one message for each import, by a package at
+// or below <module>/internal/rules, of a package of the module that lies
+// outside <module>/internal/rules. Paths are compared by whole segments, so
+// <module>/internal/rulesx is outside. The messages follow the input order.
+func moduleImportViolations(pkgs []listedPackage, module string) []string {
+	within := func(path, root string) bool {
+		return path == root || strings.HasPrefix(path, root+"/")
+	}
+	rulesRoot := module + "/internal/rules"
+	var violations []string
+	for _, pkg := range pkgs {
+		if !within(pkg.importPath, rulesRoot) {
+			continue
+		}
+		for _, imp := range pkg.imports {
+			if within(imp, module) && !within(imp, rulesRoot) {
+				violations = append(violations, fmt.Sprintf("%s imports %s", pkg.importPath, imp))
+			}
+		}
+	}
+	return violations
+}
+
+func TestRulesPackagesImportNoOtherModulePackages(t *testing.T) {
+	pkgs, err := listPackages(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod, err := modulePath(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasPackage(pkgs, "/internal/rules") {
+		t.Fatalf("go list did not report the rules package (%d packages listed); the check would pass vacuously", len(pkgs))
+	}
+	if violations := moduleImportViolations(pkgs, mod); len(violations) > 0 {
+		t.Fatalf("rules packages import other packages of the module:\n%s", strings.Join(violations, "\n"))
+	}
+}
+
+func TestSyntheticRulesImportsAreFlagged(t *testing.T) {
+	const mod = "example.test/mod"
+	cases := []struct {
+		name string
+		pkg  listedPackage
+		want int
+	}{
+		{"rules imports store", listedPackage{mod + "/internal/rules", []string{mod + "/internal/store"}}, 1},
+		{"rules imports rulesx", listedPackage{mod + "/internal/rules", []string{mod + "/internal/rulesx"}}, 1},
+		{"rules imports rules subpackage", listedPackage{mod + "/internal/rules", []string{mod + "/internal/rules/sub"}}, 0},
+		{"non-rules package imports store", listedPackage{mod + "/internal/levelset", []string{mod + "/internal/store"}}, 0},
+		{"rules imports standard package", listedPackage{mod + "/internal/rules", []string{"strings"}}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := moduleImportViolations([]listedPackage{tc.pkg}, mod)
+			if len(got) != tc.want {
+				t.Fatalf("package %+v: want %d violations, got %q", tc.pkg, tc.want, got)
+			}
+		})
+	}
+}
+
+func TestSyntheticRulesImportOfStoreInTemporaryModule(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "go.mod"), "module example.test/probe\n\ngo 1.27\n")
+	writeFile(t, filepath.Join(dir, "internal", "store", "store.go"), "package store\n")
+	writeFile(t, filepath.Join(dir, "internal", "rules", "rules.go"), "package rules\n\nimport _ \"example.test/probe/internal/store\"\n")
+
+	pkgs, err := listPackages(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	violations := moduleImportViolations(pkgs, "example.test/probe")
+	if len(violations) != 1 || !strings.Contains(violations[0], "example.test/probe/internal/rules imports example.test/probe/internal/store") {
+		t.Fatalf("want exactly one violation for the rules package, got %q", violations)
+	}
+}
