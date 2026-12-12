@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -77,27 +78,23 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 }
 
 // collectPaths turns the arguments into the sorted list of files to check. A file
-// argument is taken as it is. A directory argument contributes the regular files
-// directly inside it whose names end in ".json"; subdirectories are not entered.
-// A directory that contributes no such file is a usage error, so an empty set cannot
-// pass. A path given more than once is checked once.
+// argument is taken as it is. A directory argument contributes the entries directly
+// inside it whose names end in ".json" and whose type is a regular file or a symbolic
+// link; subdirectories are not entered. Other entries, such as named pipes, sockets
+// and devices, are skipped and never opened. A symbolic link is read like a file, so
+// a link that is dangling or that points to a directory fails when it is read, and
+// the run is a usage error. A directory that contributes no such file is a usage
+// error, so an empty set cannot pass. A file given more than once, in any spelling, is
+// checked once: see dedupeByAbs.
 func collectPaths(args []string) ([]string, error) {
-	seen := make(map[string]bool)
 	var paths []string
-	add := func(path string) {
-		path = filepath.Clean(path)
-		if !seen[path] {
-			seen[path] = true
-			paths = append(paths, path)
-		}
-	}
 	for _, arg := range args {
 		info, err := os.Stat(arg)
 		if err != nil {
 			return nil, err
 		}
 		if !info.IsDir() {
-			add(arg)
+			paths = append(paths, filepath.Clean(arg))
 			continue
 		}
 		entries, err := os.ReadDir(arg)
@@ -106,10 +103,10 @@ func collectPaths(args []string) ([]string, error) {
 		}
 		found := 0
 		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			if !isLevelEntry(entry) {
 				continue
 			}
-			add(filepath.Join(arg, entry.Name()))
+			paths = append(paths, filepath.Join(arg, entry.Name()))
 			found++
 		}
 		if found == 0 {
@@ -117,7 +114,38 @@ func collectPaths(args []string) ([]string, error) {
 		}
 	}
 	slices.Sort(paths)
-	return paths, nil
+	return dedupeByAbs(paths)
+}
+
+// isLevelEntry reports whether a directory entry is a candidate level file. Its name
+// must end in ".json", and its type must be a regular file or a symbolic link. A
+// directory and every other special type are not candidates.
+func isLevelEntry(entry fs.DirEntry) bool {
+	if !strings.HasSuffix(entry.Name(), ".json") {
+		return false
+	}
+	return entry.Type()&^fs.ModeSymlink == 0
+}
+
+// dedupeByAbs keeps the first path of each absolute path in the sorted list, so a file
+// given as "one.json" and as its absolute path is checked once, and the path kept does
+// not depend on the order of the arguments. The absolute path is taken after the path
+// has been cleaned.
+func dedupeByAbs(sorted []string) ([]string, error) {
+	seen := make(map[string]bool, len(sorted))
+	var kept []string
+	for _, path := range sorted {
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return nil, err
+		}
+		if seen[abs] {
+			continue
+		}
+		seen[abs] = true
+		kept = append(kept, path)
+	}
+	return kept, nil
 }
 
 // checkFile runs the per-file checks. A file that fails the level rules reports every

@@ -9,7 +9,17 @@ import (
 )
 
 // TestMain registers the -update flag before the tests run. updateRequested reads the
-// flag from the flag set, so no package-level variable holds it. CI never passes it.
+// flag from the flag set, so no package-level variable holds it.
+//
+// -update rewrites the golden files from the current encoding. Use it only locally, after
+// a deliberate change to the encoding. It rewrites the golden files, and CI never passes
+// it: CI runs go test ./... with no flags. One working invocation, from the repository
+// root, is:
+//
+//	go test -count=1 -v -run Golden ./internal/rules/ -args -update
+//
+// Review every change it makes with git diff --text. .gitattributes marks the golden files
+// -text, so a plain git diff does not show their content.
 func TestMain(m *testing.M) {
 	flag.Bool("update", false, "rewrite the golden files from the current encoding; local use only, never in CI")
 	os.Exit(m.Run())

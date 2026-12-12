@@ -62,12 +62,21 @@ type Start struct {
 // that lists every problem found, in a fixed order. A document with no problem
 // yields its Level and a nil error.
 func ParseLevelDocument(data []byte) (Level, error) {
-	r := &levelReader{}
-	level := r.readLevelDocument(data)
-	if len(r.errs) > 0 {
-		return Level{}, r.errs
+	level, problems, _ := readLevel(data)
+	if len(problems) > 0 {
+		return Level{}, problems
 	}
 	return level, nil
+}
+
+// readLevel reads a level document. It returns the level as written, every structural
+// problem found, and whether the members were read. The members are read only when
+// the document is one well-formed JSON object. Otherwise the level is the zero Level
+// and the problems describe the whole document.
+func readLevel(data []byte) (Level, ValidationErrors, bool) {
+	r := &levelReader{}
+	level, read := r.readLevelDocument(data)
+	return level, r.errs, read
 }
 
 // levelReader reads one level document. It collects problems in the same way as
@@ -87,15 +96,16 @@ func levelMemberNames() []string {
 }
 
 // readLevelDocument reads the whole document. The document-level checks are the
-// same as those of ParseProgram.
-func (r *levelReader) readLevelDocument(data []byte) Level {
+// same as those of ParseProgram. The second result is false when the document is not
+// one well-formed JSON object, in which case no member is read.
+func (r *levelReader) readLevelDocument(data []byte) (Level, bool) {
 	if !utf8.Valid(data) {
 		r.add(CodeMalformedJSON, "", "input is not valid UTF-8")
-		return Level{}
+		return Level{}, false
 	}
 	if isBlankJSON(data) {
 		r.add(CodeMalformedJSON, "", "input is empty")
-		return Level{}
+		return Level{}, false
 	}
 	if !json.Valid(data) {
 		if end, ok := firstValueEnd(data); ok && !isBlankJSON(data[end:]) {
@@ -103,18 +113,18 @@ func (r *levelReader) readLevelDocument(data []byte) Level {
 		} else {
 			r.add(CodeMalformedJSON, "", "malformed JSON")
 		}
-		return Level{}
+		return Level{}, false
 	}
 	if kindOf(data) != kindObject {
 		r.add(CodeWrongType, "", "top-level value must be an object")
-		return Level{}
+		return Level{}, false
 	}
 	members, err := readMembers(data)
 	if err != nil {
 		r.add(CodeMalformedJSON, "", "malformed JSON")
-		return Level{}
+		return Level{}, false
 	}
-	return r.readLevelMembers(members)
+	return r.readLevelMembers(members), true
 }
 
 // readLevelMembers reads the members of the top-level object. Unknown and
