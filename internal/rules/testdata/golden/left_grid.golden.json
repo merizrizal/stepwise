@@ -1,0 +1,1 @@
+{"outcome":"left_grid","star":false,"block_count":2,"steps":[{"step":1,"block":[0],"event":"turned_left","position":{"x":0,"y":0},"direction":"north"},{"step":2,"block":[1],"event":"left_grid","position":{"x":0,"y":0},"direction":"north"}]}
