@@ -31,7 +31,7 @@
   - PRD D-17 to D-19 were approved the same day (ADR 0002 §7 items 1–3; task §12). The PRD header still reads "0.2 — Approved / 10 December 2026" (owner's choice). `DOCUMENTED`.
   - All three were committed in `5a5560f`. `OBSERVED`.
   - The round 3 verdict was bound to the rev 3 bytes of ADR 0002 and Task 02. The committed bytes differ from those only by the approval-recording edits (Status lines; ADR §7 items 1–3; task §12 "Unresolved" first two bullets; task Appendix C DR-02-3), as recorded in handoff 032 §3.2. That difference is **explained, not drift**.
-  - **Implementation preflight:** none yet.
+  - **Implementation preflight:** `PREFLIGHT_PASS` on 2026-12-12, at base `4a3207b`, in a separate session (§13).
 
 Smallest meaningful outcome within this scope:
 
@@ -923,7 +923,7 @@ Do not check these during planning.
 The planner does not run this prompt. Prerequisites:
 1. Owner review and approval of this plan: **given** on 2026-12-12 (§1). No independent plan review was run.
 2. The owner commits this plan.
-3. An implementation preflight with `specification-readiness-authority` in Implementation preflight mode, on the committed Task 02, ADR 0002 and this plan, in a fresh session independent of the plan author.
+3. An implementation preflight with `specification-readiness-authority` in Implementation preflight mode, on the committed Task 02, ADR 0002 and this plan, in a fresh session independent of the plan author: **done**, `PREFLIGHT_PASS` on 2026-12-12 (§13).
 4. A separate execution authorization naming the mode, the handoff location and the C-DEP (and C-TOOL) decisions.
 
 Conservative Chunk 0-only prompt (mode `single-chunk`). Continuous-loop mode must be requested explicitly, and only where real fresh-session orchestration exists.
@@ -944,3 +944,71 @@ Capability C-DEP: <granted with the exact plan §8.2 wording | not granted>.
 Capability C-TOOL: <go1.27.5 download granted | use go1.27.4 and record it>.
 Do not push, commit, or create any file outside task §4.
 ```
+
+## 13. Implementation Preflight Record
+
+Recorded at the owner's request on 2026-12-12. This is a record of the verdict. It is not an execution authorization.
+
+- **Mode and pass:** `specification-readiness-authority`, Implementation preflight, `INITIAL` pass, round 1. It ran in a fresh session, separate from the session that wrote this plan; no subagent was used.
+- **Base:** `phase-02` at `4a3207bd00e12ebbd7fc1017a9654f32dae90c39`, tree `190e8129e50d8f17ab56bedd5ab1537de932275c`. Clean working tree, no stash, 68 tracked files; ahead 2 of the local `origin/phase-02` (remote not fetched, `UNVERIFIED`). `OBSERVED`.
+- **Toolchain:** go1.27.4 linux/amd64; `CGO_ENABLED=1`; `GOTOOLCHAIN=auto`; gcc present. The module cache holds only older, unapproved `modernc.org` versions, not v1.64.0. `OBSERVED`.
+- **Reviewed content:** the §2 hash block plus this plan at SHA-256 `5483f9edaec1ede22b8be75eed417d283af36641c17de3bc7cf16660339411b4` (946 lines) and the owner's global agent instructions. Plain `sha256sum -c` gave 28 of 28 OK, before and after the review. No drift.
+- **Later change to this file:** this §13, the §1 preflight bullet and §12 item 3 were added after the preflight, to record its result. They change no rule, chunk, scope, coverage or policy. A later drift check should read that diff and classify it as record-only.
+
+### 13.1 Gates (skill §2C)
+
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Task approved (distinct from Git state) | PASS | Task 02 and ADR 0002 Status lines, this plan §1 and the owner's plan approval agree (2026-12-12) |
+| Task committed | PASS | Task 02, ADR 0002 (`5a5560f`) and this plan (`4a3207b`) tracked, `git diff HEAD --` empty |
+| Reviewed contract and source freshness | PASS | 28 of 28 hashes OK; HEAD unchanged |
+| Base identified | PASS | `4a3207b`, clean tree |
+| Complete document, including the ending | PASS | Task 02 (through Appendix C) and this plan (through §12) read in full; ADR 0002, ADR 0001 and the PRD read in full |
+| Objectives and outcomes | PASS | Task §1, outcomes 1–6 |
+| Scope and exclusions | PASS | Task §4, §5; this plan §3 |
+| Acceptance and verification | PASS | Task §9 (V-1..V-20 mandatory, V-21 optional) and §11 |
+| Architecture and security | PASS | ADR 0002 §3.1–§3.10, INV-1..INV-10 (ten-module set, driver only in `internal/store`, rules isolation, owner-only files, no logging, unkeyed hash, CI least privilege, no auto-import, levels never deleted, §5 option (a)) |
+| Prior implementation dependencies | PASS | Phase 01 present by observation: `go doc ./internal/rules` API, `cmd/levelcheck` functions, fixtures (4 valid, 5 invalid, 7 golden), `ci.yml` with `contents: read` and two SHA-pinned actions |
+| No blocking contradiction or missing Level 2 decision | PASS | PRD, ADRs, Task 02 and this plan agree; K-12 discrepancies are documentation-only |
+
+### 13.2 Plan-against-contract checks
+
+- **Coverage:** 61 SR rules, INV-1..10, V-1..V-21 and the 19 Appendix A rows mapped; chunk bodies checked for SR-D2, SR-M5, SR-K1, SR-K5, SR-L2, SR-L6, SR-F6, SR-R5, SR-X3, SR-X5; P2-DSR-12 (Chunks 4, 17) and P2-DSR-13 (Chunk 8) present. Finding PF-03.
+- **Fidelity:** no new product rule, except the ordering in PF-01. Judgements:
+  - **K-7:** consistent with SR-F5 as a fallback for kinds that truly cannot occur alone (PF-02).
+  - **DA-22:** consistent with SR-D4, which concerns non-test imports; the `levelcheck` binary never links the driver.
+  - **DA-5:** consistent with SR-D2; `GOPROXY=off` and `GOFLAGS=-mod=mod` only in a temporary module outside the repository; checksum verification untouched.
+  - **DA-7 / K-9:** no conflict with SR-M5, SR-L2 or SR-X1; advisory: the guard reads in one snapshot (for example one query).
+  - **Chunk 7 without migrate-at-open:** consistent with SR-L8, SR-L10 and ADR 0002 §3.4 (the caller opens, migrates, then guards).
+- **Scope:** no finding. Every touched file is in task §4; handoffs and evidence outside the repository (task §11 item 6 overrides the executor default location).
+- **Order and compile-safety:** no finding. Isolation test before `levelset`; behaviour-preserving move before tree mode; `.gitignore` before database files; atomic Chunk 6 justified; embed file in Chunk 7; 14 after 4 and 8; 17 after 15 and 4; 18 and 19 after both sides.
+- **Executor compatibility:** no blocking finding. Chunks 0–20 consecutive, Chunk 0 discovery, final verification chunk, budget 2, mode-specific handoffs, mode `UNSELECTED`. Finding PF-05a.
+- **Capability Readiness:** not blocking (planner step 5b; executor dependency-acquisition rules). C-DEP gates Chunk 6 with the §8.2 grant; C-TOOL falls back to go1.27.4, recorded; C-VER and C-PROC conditional on C-DEP; C-FS limited to task §4; C-RACE optional; C-GH owner step; C-SEC scanner is Level 2, not planned; C-SESS depends on the mode.
+- **Privacy:** no finding. `git grep` for local paths and machine details finds nothing at HEAD.
+- **Plan observations (§4):** confirmed at HEAD: tests reach `cmd/levelcheck` only through `runCheck`; `imports_test.go` line 113 and lines 325–337; `ci.yml:24` text; fixture counts; no SQLite pattern in `.gitignore`.
+
+### 13.3 Non-blocking findings
+
+Each is closed in the execution instruction. None needs another document change.
+
+| ID | Finding | Closure |
+| --- | --- | --- |
+| PF-01 | Chunk 14 migrates before `levelset.CheckTree`, and Chunk 16 opens (creating the file) and migrates before importing. SR-L1 runs the checks first and writes nothing on failure; SR-L5 keeps the database identical | Run the tree checks before any migration, write or new-file creation; test that a failing tree on a fresh path or an empty database changes nothing |
+| PF-02 | K-7's fallback is not needed for more than 15 IDs: 16 rows seeded by direct SQL (positions 1–16) matching 16 files give that failure alone | Chunk 17 tests it alone; the fallback stays for kinds that truly cannot occur alone, with the reason recorded |
+| PF-03 | V-14 "scan stored values" has no explicit chunk | Add a stored-value scan (Chunk 10, 11 or 20) and its V-20 row |
+| PF-04 | §8.3 checks this plan's hash, which §2 cannot contain | The execution instruction gives the expected hash of this plan as committed with this §13 |
+| PF-05 | (a) Some chunks do not restate exclusions or the compile-safe state, and Chunk 20 has no file list; §3 and §8.3 cover them. (b) Task 02 lines 6, 8, 300, 304 and ADR 0002 lines 7, 13, 280 still say draft or uncommitted; the Status lines govern | (a) State them in each chunk report. (b) No edit (protected documents) |
+
+### 13.4 Inputs the owner gives in the execution instruction
+
+1. The execution mode: `single-chunk` (recommended) or `continuous-loop`.
+2. The handoff and evidence location, outside this repository.
+3. The C-DEP decision: the §8.2 grant before Chunk 6.
+4. The C-TOOL decision: a go1.27.5 download, or go1.27.4 recorded.
+5. The PF-01..PF-05 closures above.
+
+Open owner inputs, not blocking implementation: OQ-02-1 (before Phase 02 acceptance), OQ-02-2 (before launch), OQ-02-3 (informational). Level 2 items blocking: none.
+
+**Meaning of the verdict:** a separately authorized `chunked-implementation` run may proceed without routine permission-seeking. The verdict does not authorize edits, a push, a merge or a deployment.
+
+**Verdict:** `PREFLIGHT_PASS`
