@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -10,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/merizrizal/stepwise/internal/rules"
+	"github.com/merizrizal/stepwise/internal/levelset"
 )
 
 // usageText is the line written to stderr when the command has no arguments.
@@ -22,22 +21,6 @@ const (
 	exitFail  = 1
 	exitUsage = 2
 )
-
-// checkedFile is one level file and the lines the checker produces for it.
-type checkedFile struct {
-	path string
-	data []byte
-
-	// parsed is true when the file passed the level rules. Only such a file takes
-	// part in the set check.
-	parsed bool
-	level  rules.Level
-
-	// failures holds the reasons printed after "FAIL <path>: ". warnings holds the
-	// messages printed after "WARN <path>: ".
-	failures []string
-	warnings []string
-}
 
 // runCheck checks the files named by args. It writes the report to stdout and
 // usage errors to stderr, and it returns the exit code: 0 when no level fails, 1
@@ -53,19 +36,19 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "levelcheck: %v\n", err)
 		return exitUsage
 	}
-	files := make([]checkedFile, 0, len(paths))
+	files := make([]levelset.File, 0, len(paths))
 	for _, path := range paths {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			fmt.Fprintf(stderr, "levelcheck: %v\n", err)
 			return exitUsage
 		}
-		files = append(files, checkedFile{path: path, data: data})
+		files = append(files, levelset.File{Path: path, Data: data})
 	}
 	for i := range files {
-		checkFile(&files[i])
+		levelset.CheckFile(&files[i])
 	}
-	checkSet(files)
+	levelset.CheckSet(files)
 	report, failed := formatReport(files)
 	if _, err := io.WriteString(stdout, report); err != nil {
 		fmt.Fprintf(stderr, "levelcheck: cannot write the report: %v\n", err)
@@ -148,108 +131,25 @@ func dedupeByAbs(sorted []string) ([]string, error) {
 	return kept, nil
 }
 
-// checkFile runs the per-file checks. A file that fails the level rules reports every
-// problem and is not replayed. Otherwise the replay runs, and then the advisory
-// search when the replay passes and the level has a star target.
-func checkFile(f *checkedFile) {
-	level, err := rules.ParseLevel(f.data)
-	if err != nil {
-		f.failures = append(f.failures, parseReasons(err)...)
-		return
-	}
-	f.level = level
-	f.parsed = true
-	failures, warnings, err := rules.CheckSolvable(level)
-	if err != nil {
-		f.failures = append(f.failures, "internal error: "+err.Error())
-		return
-	}
-	for _, failure := range failures {
-		f.failures = append(f.failures, solvabilityReasons(failure)...)
-	}
-	target := 0
-	if level.StarTarget != nil {
-		target = *level.StarTarget
-	}
-	for _, warning := range warnings {
-		f.warnings = append(f.warnings, fmt.Sprintf("star target %d can be beaten by a program of %d blocks: %s",
-			target, warning.BlockCount, warning.Program))
-	}
-}
-
-// parseReasons lists every problem of a document that failed the level rules, one
-// reason each, in the order the rules found them.
-func parseReasons(err error) []string {
-	var problems rules.ValidationErrors
-	if !errors.As(err, &problems) {
-		return []string{err.Error()}
-	}
-	reasons := make([]string, 0, len(problems))
-	for _, problem := range problems {
-		reasons = append(reasons, problem.Error())
-	}
-	return reasons
-}
-
-// solvabilityReasons lists the reasons of one failed replay check. Every program
-// problem of an invalid solution is listed on its own line.
-func solvabilityReasons(failure rules.SolvabilityFailure) []string {
-	switch failure.Reason {
-	case rules.SolvabilityInvalidSolution:
-		reasons := make([]string, 0, len(failure.Problems))
-		for _, problem := range failure.Problems {
-			reasons = append(reasons, "solution: "+problem.Error())
-		}
-		return reasons
-	case rules.SolvabilityOverMaxBlocks:
-		return []string{fmt.Sprintf("solution has %d blocks, above max_blocks %d", failure.BlockCount, failure.Limit)}
-	case rules.SolvabilityNotReachedGoal:
-		return []string{fmt.Sprintf("replay ends with %s, not reached_goal", failure.Outcome)}
-	case rules.SolvabilityOverStarTarget:
-		return []string{fmt.Sprintf("solution has %d blocks, above star_target %d", failure.BlockCount, failure.Limit)}
-	default:
-		return []string{fmt.Sprintf("unknown solvability reason %s", failure.Reason)}
-	}
-}
-
-// checkSet runs the duplicate check over the files that passed the level rules. A
-// file that failed them is not part of the set, so it cannot make another file a
-// duplicate. Each duplicate is added to the failures of its own file.
-func checkSet(files []checkedFile) {
-	var levels []rules.Level
-	var owners []int
-	for i := range files {
-		if files[i].parsed {
-			levels = append(levels, files[i].level)
-			owners = append(owners, i)
-		}
-	}
-	for _, duplicate := range rules.CheckDuplicates(levels) {
-		owner := &files[owners[duplicate.Index]]
-		owner.failures = append(owner.failures,
-			fmt.Sprintf("duplicate id %q version %d in the set", duplicate.ID, duplicate.Version))
-	}
-}
-
 // formatReport writes the FAIL lines of every file, then the WARN lines of every
 // file, then one summary line. Files are in sorted path order, so the report is the
 // same on every run. It returns the report and the number of files with a failure.
-func formatReport(files []checkedFile) (string, int) {
+func formatReport(files []levelset.File) (string, int) {
 	var b strings.Builder
 	failed := 0
 	for _, f := range files {
-		if len(f.failures) > 0 {
+		if len(f.Failures) > 0 {
 			failed++
 		}
-		for _, reason := range f.failures {
-			fmt.Fprintf(&b, "FAIL %s: %s\n", f.path, reason)
+		for _, reason := range f.Failures {
+			fmt.Fprintf(&b, "FAIL %s: %s\n", f.Path, reason)
 		}
 	}
 	warned := 0
 	for _, f := range files {
-		for _, message := range f.warnings {
+		for _, message := range f.Warnings {
 			warned++
-			fmt.Fprintf(&b, "WARN %s: %s\n", f.path, message)
+			fmt.Fprintf(&b, "WARN %s: %s\n", f.Path, message)
 		}
 	}
 	fmt.Fprintf(&b, "summary: files=%d failed=%d warnings=%d\n", len(files), failed, warned)
