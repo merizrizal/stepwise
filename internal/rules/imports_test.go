@@ -1,10 +1,12 @@
 package rules
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -322,18 +324,347 @@ func TestRulesPackageHasNoForbiddenTransitiveDependencies(t *testing.T) {
 	}
 }
 
-func TestModuleRequiresNoOtherModules(t *testing.T) {
-	mod, err := modulePath(".")
+// driverPath is the SQLite driver module. Only internal/store imports it (SR-D4).
+const driverPath = "modernc.org/sqlite"
+
+// approvedModule is one module of the approved set, by path and version.
+type approvedModule struct {
+	path    string
+	version string
+}
+
+// approvedModules is the approved module set of ADR 0002 §3.1: the require block
+// that go mod tidy produces for the SQLite driver alone. A change to this list
+// is a reviewed change to that ADR. Every other third-party module is a Level 2
+// request.
+var approvedModules = []approvedModule{
+	{driverPath, "v1.64.0"},
+	{"modernc.org/libc", "v1.80.1"},
+	{"modernc.org/mathutil", "v1.7.1"},
+	{"modernc.org/memory", "v1.12.1"},
+	{"github.com/dustin/go-humanize", "v1.1.0"},
+	{"github.com/google/uuid", "v1.6.0"},
+	{"github.com/remyoudompheng/bigfft", "v0.0.0-20230129092748-24d4a6f8daec"},
+	{"golang.org/x/sys", "v0.49.0"},
+	{"github.com/mattn/go-isatty", "v0.0.24"},
+	{"github.com/ncruces/go-strftime", "v1.1.0"},
+}
+
+// goModRequire is one entry of the require list that go mod edit -json prints.
+type goModRequire struct {
+	Path    string
+	Version string
+}
+
+// approvedRequires returns the approved set as a require list.
+func approvedRequires() []goModRequire {
+	out := make([]goModRequire, 0, len(approvedModules))
+	for _, m := range approvedModules {
+		out = append(out, goModRequire{Path: m.path, Version: m.version})
+	}
+	return out
+}
+
+// requireViolations compares a require list with the approved set by module path
+// and version. It reports a module that is not approved, a module required twice,
+// an approved module at another version and an approved module that is missing.
+func requireViolations(requires []goModRequire, approved []approvedModule) []string {
+	want := make(map[string]string, len(approved))
+	for _, m := range approved {
+		want[m.path] = m.version
+	}
+	var violations []string
+	seen := make(map[string]bool, len(requires))
+	for _, r := range requires {
+		if seen[r.Path] {
+			violations = append(violations, fmt.Sprintf("module %s is required more than once", r.Path))
+		}
+		seen[r.Path] = true
+		wantVersion, ok := want[r.Path]
+		switch {
+		case !ok:
+			violations = append(violations, fmt.Sprintf("module %s %s is not approved", r.Path, r.Version))
+		case wantVersion != r.Version:
+			violations = append(violations, fmt.Sprintf("module %s is at %s, the approved version is %s", r.Path, r.Version, wantVersion))
+		}
+	}
+	for _, m := range approved {
+		if !seen[m.path] {
+			violations = append(violations, fmt.Sprintf("approved module %s %s is missing", m.path, m.version))
+		}
+	}
+	return violations
+}
+
+// moduleRoot returns the directory of the go.mod file that governs dir.
+func moduleRoot(dir string) (string, error) {
+	out, err := goCommand(dir, "env", "GOMOD")
+	if err != nil {
+		return "", err
+	}
+	gomod := strings.TrimSpace(out)
+	if gomod == "" || gomod == os.DevNull {
+		return "", fmt.Errorf("no go.mod governs %s", dir)
+	}
+	return filepath.Dir(gomod), nil
+}
+
+// requiresOf returns the require list of the module at root. go mod edit -json
+// prints the file and writes nothing.
+func requiresOf(root string) ([]goModRequire, error) {
+	out, err := goCommand(root, "mod", "edit", "-json")
+	if err != nil {
+		return nil, err
+	}
+	var edit struct {
+		Require []goModRequire
+	}
+	if err := json.Unmarshal([]byte(out), &edit); err != nil {
+		return nil, fmt.Errorf("go mod edit -json: %w", err)
+	}
+	return edit.Require, nil
+}
+
+// packageSource is one package of a build graph, with the module that supplies it.
+type packageSource struct {
+	importPath string
+	standard   bool
+	module     string
+}
+
+// listPackageSources returns every package in the build graph of the packages
+// under root, with the module that supplies each one. It runs go list from the
+// module root, so ./... covers the whole module.
+func listPackageSources(root string) ([]packageSource, error) {
+	out, err := goCommand(root, "list", "-deps", "-f", "{{.ImportPath}} {{.Standard}} {{with .Module}}{{.Path}}{{end}}", "./...")
+	if err != nil {
+		return nil, err
+	}
+	var pkgs []packageSource
+	for _, row := range fieldRows(out) {
+		if len(row) < 2 || len(row) > 3 || (row[1] != "true" && row[1] != "false") {
+			return nil, fmt.Errorf("unexpected go list package row: %q", row)
+		}
+		pkg := packageSource{importPath: row[0], standard: row[1] == "true"}
+		if len(row) == 3 {
+			pkg.module = row[2]
+		}
+		pkgs = append(pkgs, pkg)
+	}
+	return pkgs, nil
+}
+
+// sourceViolations returns one message for each package that comes from neither
+// the main module, the standard library nor an approved module.
+func sourceViolations(pkgs []packageSource, mainModule string, approved []approvedModule) []string {
+	allowed := map[string]bool{mainModule: true}
+	for _, m := range approved {
+		allowed[m.path] = true
+	}
+	var violations []string
+	for _, pkg := range pkgs {
+		if pkg.standard || allowed[pkg.module] {
+			continue
+		}
+		violations = append(violations, fmt.Sprintf("package %s comes from module %q, which is neither the main module, the standard library nor approved", pkg.importPath, pkg.module))
+	}
+	return violations
+}
+
+// driverImportViolations returns one message for each package, other than the
+// store, that imports the driver or a package below it (SR-D4).
+func driverImportViolations(pkgs []listedPackage, driver, storePath string) []string {
+	var violations []string
+	for _, pkg := range pkgs {
+		if pkg.importPath == storePath {
+			continue
+		}
+		for _, imp := range pkg.imports {
+			if imp == driver || strings.HasPrefix(imp, driver+"/") {
+				violations = append(violations, fmt.Sprintf("%s imports %s", pkg.importPath, imp))
+			}
+		}
+	}
+	return violations
+}
+
+// withoutModule returns requires without the entries for path.
+func withoutModule(requires []goModRequire, path string) []goModRequire {
+	var out []goModRequire
+	for _, r := range requires {
+		if r.Path != path {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// withVersion returns a copy of requires in which path has the given version.
+func withVersion(requires []goModRequire, path, version string) []goModRequire {
+	out := slices.Clone(requires)
+	for i := range out {
+		if out[i].Path == path {
+			out[i].Version = version
+		}
+	}
+	return out
+}
+
+// TestModuleRequiresOnlyApprovedModules replaces TestModuleRequiresNoOtherModules.
+// The require list of go.mod must equal the approved set by path and version
+// (SR-D1, SR-D2 check (a)).
+func TestModuleRequiresOnlyApprovedModules(t *testing.T) {
+	root, err := moduleRoot(".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := goCommand(".", "list", "-m", "all")
+	requires, err := requiresOf(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := fieldRows(out)
-	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0] != mod {
-		t.Fatalf("go list -m all: want only %q, got %q", mod, out)
+	if len(requires) == 0 {
+		t.Fatal("go mod edit -json reported no requirements; the check would pass vacuously")
+	}
+	if violations := requireViolations(requires, approvedModules); len(violations) > 0 {
+		t.Fatalf("go.mod differs from the approved set of ADR 0002 §3.1:\n%s", strings.Join(violations, "\n"))
+	}
+}
+
+// TestModulePackagesComeFromApprovedModules is check (b) of SR-D2. Every package
+// in the build graph of the whole module must come from the main module, the
+// standard library or an approved module. go list runs from the module root, so
+// ./... covers the whole module and not only internal/rules.
+func TestModulePackagesComeFromApprovedModules(t *testing.T) {
+	root, err := moduleRoot(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod, err := modulePath(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkgs, err := listPackageSources(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The check is not vacuous if go list reported these packages.
+	for _, want := range []string{mod + "/internal/rules", mod + "/internal/store", driverPath} {
+		found := false
+		for _, pkg := range pkgs {
+			found = found || pkg.importPath == want
+		}
+		if !found {
+			t.Fatalf("go list from the module root did not report %s (%d packages listed); the check would pass vacuously", want, len(pkgs))
+		}
+	}
+	if violations := sourceViolations(pkgs, mod, approvedModules); len(violations) > 0 {
+		t.Fatalf("packages from modules that are not approved:\n%s", strings.Join(violations, "\n"))
+	}
+}
+
+// TestOnlyStoreImportsTheDriver is the driver-import check (SR-D4) on the real
+// module. go list runs from the module root.
+func TestOnlyStoreImportsTheDriver(t *testing.T) {
+	root, err := moduleRoot(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod, err := modulePath(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkgs, err := listPackages(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storePath := mod + "/internal/store"
+	storeImportsDriver := false
+	for _, pkg := range pkgs {
+		if pkg.importPath == storePath && slices.Contains(pkg.imports, driverPath) {
+			storeImportsDriver = true
+		}
+	}
+	if !storeImportsDriver {
+		t.Fatalf("go list did not show %s importing %s; the check would pass vacuously", storePath, driverPath)
+	}
+	if violations := driverImportViolations(pkgs, driverPath, storePath); len(violations) > 0 {
+		t.Fatalf("packages other than %s import the driver:\n%s", storePath, strings.Join(violations, "\n"))
+	}
+}
+
+// TestRequireCheckFlagsEachFailurePath gives synthetic require lists to the
+// comparison. It covers a module added, a module missing, an approved module at
+// another version and a version bump of an indirect module. It runs offline.
+func TestRequireCheckFlagsEachFailurePath(t *testing.T) {
+	base := approvedRequires()
+	cases := []struct {
+		name     string
+		requires []goModRequire
+		want     int
+	}{
+		{"approved set", base, 0},
+		{"module added", append(slices.Clone(base), goModRequire{Path: "example.org/extra", Version: "v1.0.0"}), 1},
+		{"module missing", withoutModule(base, "github.com/mattn/go-isatty"), 1},
+		{"approved module at another version", withVersion(base, driverPath, "v1.65.0"), 1},
+		{"version bump of an indirect module", withVersion(base, "modernc.org/libc", "v1.80.2"), 1},
+		{"no requirements", nil, len(approvedModules)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := requireViolations(tc.requires, approvedModules); len(got) != tc.want {
+				t.Fatalf("want %d violations, got %d: %q", tc.want, len(got), got)
+			}
+		})
+	}
+}
+
+// TestSourceCheckFlagsUnlistedModule gives synthetic package rows to the source
+// comparison. It runs offline.
+func TestSourceCheckFlagsUnlistedModule(t *testing.T) {
+	const mainMod = "example.test/mod"
+	cases := []struct {
+		name string
+		pkg  packageSource
+		want int
+	}{
+		{"main module package", packageSource{mainMod + "/internal/store", false, mainMod}, 0},
+		{"standard package", packageSource{"database/sql", true, ""}, 0},
+		{"approved module package", packageSource{"modernc.org/sqlite/lib", false, driverPath}, 0},
+		{"unlisted module package", packageSource{"example.org/other", false, "example.org/other"}, 1},
+		{"package without a module", packageSource{"example.org/stray", false, ""}, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := sourceViolations([]packageSource{tc.pkg}, mainMod, approvedModules); len(got) != tc.want {
+				t.Fatalf("package %+v: want %d violations, got %d: %q", tc.pkg, tc.want, len(got), got)
+			}
+		})
+	}
+}
+
+// TestDriverCheckFlagsNonStoreImport gives synthetic package rows to the
+// driver-import check. It runs offline.
+func TestDriverCheckFlagsNonStoreImport(t *testing.T) {
+	const mod = "example.test/mod"
+	const store = mod + "/internal/store"
+	cases := []struct {
+		name string
+		pkg  listedPackage
+		want int
+	}{
+		{"store imports driver", listedPackage{store, []string{driverPath}}, 0},
+		{"store imports driver package", listedPackage{store, []string{driverPath + "/lib"}}, 0},
+		{"levelset imports driver", listedPackage{mod + "/internal/levelset", []string{driverPath}}, 1},
+		{"command imports driver package", listedPackage{mod + "/cmd/levelcheck", []string{driverPath + "/lib"}}, 1},
+		{"similar path is not the driver", listedPackage{mod + "/cmd/levelcheck", []string{"modernc.org/sqlitex"}}, 0},
+		{"no driver import", listedPackage{mod + "/internal/rules", []string{"strings"}}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := driverImportViolations([]listedPackage{tc.pkg}, driverPath, store); len(got) != tc.want {
+				t.Fatalf("package %+v: want %d violations, got %d: %q", tc.pkg, tc.want, len(got), got)
+			}
+		})
 	}
 }
 
