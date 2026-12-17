@@ -1,1 +1,2 @@
 *.golden.json -text
+levels/** -text

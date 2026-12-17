@@ -8,7 +8,7 @@
 
 **Project name:** Stepwise
 
-**Status:** Approved and accepted by the product owner as the current product-requirements baseline. Version 0.2 adds the owner decisions D-03 to D-13 from the 10 December 2026 review of this PRD and its implementation plan, D-14 and D-15 from the Phase 01 scope-readiness review, and D-16 from the Phase 01 draft-specification review, all on the same day (see "Decisions"). Version 0.1 (8 December 2026) is the previous approved baseline. PD-001–006 are retained; the new and clarified behavioral constraints in this revision are approved product requirements. PRD approval is not approval of an architecture, implementation contract, implementation or deployment.
+**Status:** Approved and accepted by the product owner as the current product-requirements baseline. Version 0.2 adds the owner decisions D-03 to D-13 from the 10 December 2026 review of this PRD and its implementation plan, D-14 and D-15 from the Phase 01 scope-readiness review, and D-16 from the Phase 01 draft-specification review, all on the same day, and D-17 to D-19 from the Phase 02 scope-readiness review of 12 December 2026 (see "Decisions"). Version 0.1 (8 December 2026) is the previous approved baseline. PD-001–006 are retained; the new and clarified behavioral constraints in this revision are approved product requirements. PRD approval is not approval of an architecture, implementation contract, implementation or deployment.
 
 ## Overview
 
@@ -197,15 +197,19 @@ The chunks run from pure logic outward, so each one builds on behaviour already 
 - **D-14** Goal check: a run ends `reached_goal` as soon as a `move` lands on the goal, and the blocks after it do not run; `ended_short` means the program finished without ever landing on the goal. Decided 2026-12-10.
 - **D-15** Wall model: a wall is a blocked cell, not a line between cells; the start and goal cannot be wall cells, and a `move` into a wall cell ends the run with `hit_wall`. Decided 2026-12-10.
 - **D-16** Grid shape: every level grid is square (width equals height), within its pathway's range: 5×5 or 6×6 for Explorer, 6×6, 7×7 or 8×8 for Builder. Decided 2026-12-10 for now; allowing non-square grids would need a new decision.
+- **D-17** Level delivery to a running deployment: the level files sit on a directory mounted into the running deployment, so a level change needs no new Docker image. The operator puts the files of a reviewed commit in that directory, runs the import command against the live database, then restarts the server. At runtime, "the repository" in FR-06 and D-03 means that mounted directory. The import command repeats every CI check (FR-06) and rejects the whole import on any failure. The server still reads levels only from the database to serve them; it reads the directory at startup only to compare it with the database. On a fresh volume the import therefore comes before the first start. Decided 2026-12-12.
+- **D-18** Level drift and retention: the repository and the mounted directory keep one file for every level version. The server refuses to start if a level in the database differs from the directory or is missing in it, and also if a level in the directory has not been imported (both directions of D-03). Level rows are never deleted, so a level ID that a redesign replaces (D-04) stays stored and its files stay in the directory. Decided 2026-12-12.
+- **D-19** Profile list entries: a profile stores a stable key for its nickname and for its avatar. The words come from the translation files and the pictures from the bundled art; both lists stay fixed (SP-01). Decided 2026-12-12.
 
 **Accepted risks**
 
 - The player ID does not change when a profile is recovered, so someone who once recovered a profile keeps access after a new code is generated. Deferred for the MVP; becomes required if many players are expected at launch.
 - Anyone using a shared device can open any profile stored on it.
+- At runtime the drift guard compares the database with the mounted level directory, not with the repository. That the directory holds the files of a reviewed commit is an operating step that the server cannot check (D-17).
 
 **Open questions**
 
 - [x] How are level definitions authored and loaded into the database, and what does the CI solvability check run against? Answered by D-03 and D-08.
 - [ ] Is the step limit of 200 right for 8×8 grids with nested loops? To be confirmed with the real level designs.
-- [ ] How does a new level version reach a running deployment without a new Docker image? To be decided in the persistence specification.
+- [x] How does a new level version reach a running deployment without a new Docker image? Answered by D-17 and D-18.
 - [x] Where will the play tests with children happen, and who runs them? Answered by D-12.

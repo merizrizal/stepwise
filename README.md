@@ -67,6 +67,7 @@ Run these from the repository root with the Go version named in `go.mod`. The CI
 | Vet | `go vet ./...` | exits 0 |
 | Format check | `gofmt -l .` | prints nothing |
 | Level check | `go run ./cmd/levelcheck internal/rules/testdata/levels/valid` | exits 0; warnings are allowed |
+| Level tree check and import | `go run ./cmd/levelcheck -tree <levels-dir>`; `go run ./cmd/levelimport <levels-dir> <database-file>` | the check exits 0; the import exits 0 (1 on a check or import failure, 2 on a usage error) |
 
 ## Open decisions
 
