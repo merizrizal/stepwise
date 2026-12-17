@@ -219,7 +219,7 @@ func TestPlayerCreateWithDefaultSourceHasFormats(t *testing.T) {
 }
 
 // TestPlayerCreateCoversEveryKeyAndKeepsKeysInLists creates 64 players from a
-// script that covers every nickname and avatar key (eight each), with distinct
+// script that covers every nickname and avatar key, with distinct
 // IDs and codes. It checks that every stored value is an element of its list
 // (V-4, SR-P5), that IDs are unique (V-4), that each stored hash is the hash of
 // the returned code (SR-R3), and that the script is consumed exactly: 16 bytes
@@ -227,10 +227,13 @@ func TestPlayerCreateWithDefaultSourceHasFormats(t *testing.T) {
 func TestPlayerCreateCoversEveryKeyAndKeepsKeysInLists(t *testing.T) {
 	s := openPlayerStore(t)
 	const players = 64
+	if players < len(nicknameKeys) || players < len(avatarKeys) {
+		t.Fatalf("players = %d; want at least the length of each key list (%d, %d)", players, len(nicknameKeys), len(avatarKeys))
+	}
 	var data []byte
 	for k := 0; k < players; k++ {
 		data = append(data, idBytes(k)...)
-		data = append(data, byte(k), byte(k>>3))
+		data = append(data, byte(k%len(nicknameKeys)), byte(k%len(avatarKeys)))
 		for i := 0; i < recoveryCodeLen; i++ {
 			data = append(data, byte(k>>(5*i))&0x1f)
 		}
