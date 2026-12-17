@@ -95,7 +95,8 @@ func (r secrecyRun) is(name string, err, target error) {
 
 // TestSecrecyStoreCallsWriteNothingAndExposeNoPlainCode runs the helper process and checks what
 // the process writes. Its standard output holds only the helper's marker line and the
-// testing framework's PASS line, and its standard error is empty. The helper itself checks the
+// testing framework's PASS line, plus the coverage line that the test binary prints under
+// go test -cover, and its standard error is empty. The helper itself checks the
 // standard logger, the slog default and the error texts of every store call.
 func TestSecrecyStoreCallsWriteNothingAndExposeNoPlainCode(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), liveTimeLimit)
@@ -108,11 +109,77 @@ func TestSecrecyStoreCallsWriteNothingAndExposeNoPlainCode(t *testing.T) {
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("helper process: %v\nstdout:\n%s\nstderr:\n%s", err, stdout.String(), stderr.String())
 	}
-	if got, want := stdout.String(), "secrecy-helper-ok\nPASS\n"; got != want {
-		t.Errorf("standard output of the store calls = %q; want %q", got, want)
+	if got := stripCoverageTrailer(stdout.String()); got != secrecyWantStdout {
+		t.Errorf("standard output of the store calls = %q; want %q", stdout.String(), secrecyWantStdout)
 	}
 	if stderr.Len() != 0 {
 		t.Errorf("standard error of the store calls = %q; want none", stderr.String())
+	}
+}
+
+// secrecyWantStdout is the standard output of the helper process when the test binary does not
+// print a coverage line: the helper's marker line and the framework's PASS line.
+const secrecyWantStdout = "secrecy-helper-ok\nPASS\n"
+
+// coverageTrailerLine matches the coverage line that the test binary prints under go test -cover,
+// without its newline: the percentage line, with the package list that -coverpkg adds after it
+// when given, or the line for a binary with no statements.
+var coverageTrailerLine = regexp.MustCompile(`^coverage: (\d+\.\d+% of statements( in \S.*)?|\[no statements\])$`)
+
+// stripCoverageTrailer returns output without its last line, when that line is a coverage line
+// and output ends with a newline. Any other output is returned unchanged, so a line that is not
+// a coverage line is never removed, and only one line is ever removed.
+func stripCoverageTrailer(output string) string {
+	if !strings.HasSuffix(output, "\n") {
+		return output
+	}
+	body := strings.TrimSuffix(output, "\n")
+	start := strings.LastIndex(body, "\n") + 1
+	if !coverageTrailerLine.MatchString(body[start:]) {
+		return output
+	}
+	return body[:start]
+}
+
+// TestSecrecyStdoutComparisonRemovesOnlyACoverageTrailer checks stripCoverageTrailer on outputs
+// with and without a coverage line, and on outputs with stray lines. A stray line is never
+// removed, so the comparison of the secrecy test still fails on it.
+func TestSecrecyStdoutComparisonRemovesOnlyACoverageTrailer(t *testing.T) {
+	const pct = "coverage: 45.5% of statements\n"
+	cases := []struct {
+		name     string
+		output   string
+		stripped string
+		matches  bool
+	}{
+		{name: "no coverage line", output: "secrecy-helper-ok\nPASS\n", stripped: "secrecy-helper-ok\nPASS\n", matches: true},
+		{name: "percentage coverage line", output: "secrecy-helper-ok\nPASS\n" + pct, stripped: "secrecy-helper-ok\nPASS\n", matches: true},
+		{name: "zero percentage coverage line", output: "secrecy-helper-ok\nPASS\ncoverage: 0.0% of statements\n", stripped: "secrecy-helper-ok\nPASS\n", matches: true},
+		{name: "no statements coverage line", output: "secrecy-helper-ok\nPASS\ncoverage: [no statements]\n", stripped: "secrecy-helper-ok\nPASS\n", matches: true},
+		{name: "coverage line with a package list", output: "secrecy-helper-ok\nPASS\ncoverage: 45.0% of statements in ./internal/store/\n", stripped: "secrecy-helper-ok\nPASS\n", matches: true},
+		{name: "coverage line with an empty package list", output: "secrecy-helper-ok\nPASS\ncoverage: 45.0% of statements in \n", stripped: "secrecy-helper-ok\nPASS\ncoverage: 45.0% of statements in \n", matches: false},
+		{name: "empty output", output: "", stripped: "", matches: false},
+		{name: "stray line after PASS", output: "secrecy-helper-ok\nPASS\nstray\n", stripped: "secrecy-helper-ok\nPASS\nstray\n", matches: false},
+		{name: "stray line before PASS", output: "secrecy-helper-ok\nstray\nPASS\n", stripped: "secrecy-helper-ok\nstray\nPASS\n", matches: false},
+		{name: "stray line between PASS and coverage", output: "secrecy-helper-ok\nPASS\nstray\n" + pct, stripped: "secrecy-helper-ok\nPASS\nstray\n", matches: false},
+		{name: "stray line before coverage", output: "secrecy-helper-ok\nstray\nPASS\n" + pct, stripped: "secrecy-helper-ok\nstray\nPASS\n", matches: false},
+		{name: "two coverage lines", output: "secrecy-helper-ok\nPASS\n" + pct + pct, stripped: "secrecy-helper-ok\nPASS\n" + pct, matches: false},
+		{name: "coverage line with a suffix", output: "secrecy-helper-ok\nPASS\ncoverage: 45.5% of statements extra\n", stripped: "secrecy-helper-ok\nPASS\ncoverage: 45.5% of statements extra\n", matches: false},
+		{name: "coverage line with leading space", output: "secrecy-helper-ok\nPASS\n coverage: 45.5% of statements\n", stripped: "secrecy-helper-ok\nPASS\n coverage: 45.5% of statements\n", matches: false},
+		{name: "coverage line with prefix text", output: "secrecy-helper-ok\nPASS\nok coverage: 45.5% of statements\n", stripped: "secrecy-helper-ok\nPASS\nok coverage: 45.5% of statements\n", matches: false},
+		{name: "coverage line without newline", output: "secrecy-helper-ok\nPASS\ncoverage: 45.5% of statements", stripped: "secrecy-helper-ok\nPASS\ncoverage: 45.5% of statements", matches: false},
+		{name: "coverage line without a percentage", output: "secrecy-helper-ok\nPASS\ncoverage: unknown\n", stripped: "secrecy-helper-ok\nPASS\ncoverage: unknown\n", matches: false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := stripCoverageTrailer(c.output)
+			if got != c.stripped {
+				t.Errorf("stripCoverageTrailer(%q) = %q; want %q", c.output, got, c.stripped)
+			}
+			if matches := got == secrecyWantStdout; matches != c.matches {
+				t.Errorf("output %q matches the standard output of the helper = %v; want %v", c.output, matches, c.matches)
+			}
+		})
 	}
 }
 

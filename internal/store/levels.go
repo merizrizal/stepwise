@@ -115,17 +115,28 @@ func parseStoredLevel(id string, version int, definition []byte) (rules.Level, e
 
 // storedLevelProblems returns the error for a stored definition that fails the level
 // rules. The text names the stored ID and version and lists the codes of the problems,
-// in order, and nothing else. The rule messages are left out on purpose: one of them
-// can echo a value of the document, such as an unknown block type name from the
-// solution (SR-F3, INV-4), and a read error must not carry a solution.
+// in order, and nothing else (see levelProblemCodes).
 func storedLevelProblems(id string, version int, err error) error {
+	codes := levelProblemCodes(err)
+	if codes == "" {
+		return fmt.Errorf("store: stored level %s version %d fails the level rules", id, version)
+	}
+	return fmt.Errorf("store: stored level %s version %d fails the level rules: %s", id, version, codes)
+}
+
+// levelProblemCodes returns the codes of the problems in an error from rules.ParseLevel, in
+// order, joined by ", ". It returns "" when the error holds no list of problems. The rule
+// messages are left out on purpose: one of them can echo a value of the document, such as an
+// unknown block type name from the solution (SR-F3, INV-4), and neither a read error nor a
+// drift reason may carry a solution value.
+func levelProblemCodes(err error) string {
 	var problems rules.ValidationErrors
 	if !errors.As(err, &problems) || len(problems) == 0 {
-		return fmt.Errorf("store: stored level %s version %d fails the level rules", id, version)
+		return ""
 	}
 	codes := make([]string, 0, len(problems))
 	for _, problem := range problems {
 		codes = append(codes, string(problem.Code))
 	}
-	return fmt.Errorf("store: stored level %s version %d fails the level rules: %s", id, version, strings.Join(codes, ", "))
+	return strings.Join(codes, ", ")
 }

@@ -265,6 +265,38 @@ func TestDriftInvalidStoredDefinitionComesWithBytesDiffer(t *testing.T) {
 	wantDriftOnly(t, driftRun(t, s, tree), "1 explorer-straight-run 1", "6 explorer-straight-run 1")
 }
 
+// TestDriftInvalidStoredDefinitionReasonNamesCodesOnly edits the solution block type of the stored
+// explorer definition, through the database, to a marker string. The stored bytes then fail the
+// level rules, and the rule message quotes the marker. Difference 6 names the problem codes only,
+// so neither its reason nor the error text holds the marker. A read error must not carry a value
+// of a stored solution (INV-4).
+func TestDriftInvalidStoredDefinitionReasonNamesCodesOnly(t *testing.T) {
+	const marker = "DRIFTMARKERBLOCKTYPE"
+	s := importedFixture(t)
+	original := fixtureTreeMap(t)[importExplorerPath].Data
+	edited := bytes.Replace(original, []byte(`"type": "move"`), []byte(`"type": "`+marker+`"`), 1)
+	if bytes.Equal(edited, original) {
+		t.Fatal("the fixture has no solution block type to edit")
+	}
+	mustExecSchema(t, s.db, `UPDATE levels SET definition = ? WHERE id = ? AND version = ?`, edited, "explorer-straight-run", 1)
+
+	err := driftRun(t, s, fixtureTreeMap(t))
+	wantDriftOnly(t, err, "1 explorer-straight-run 1", "6 explorer-straight-run 1")
+	if strings.Contains(err.Error(), marker) {
+		t.Errorf("the error text holds the marker of the stored solution:\n%s", err.Error())
+	}
+	var reason string
+	for _, d := range driftErrorOf(t, err).Differences {
+		if d.Kind == DriftDefinitionInvalid {
+			reason = d.Reason
+		}
+	}
+	const want = "the stored definition fails the level rules: invalid_value"
+	if reason != want {
+		t.Errorf("difference 6 reason = %q; want %q", reason, want)
+	}
+}
+
 // TestDriftIDColumnMismatchComesWithMissingAndUnlistedRows stores a row whose id column differs
 // from its definition. The row's key matches no file, and the file of the definition has no
 // stored row. Difference 4 therefore comes with differences 2 and 3. The test asserts all three.

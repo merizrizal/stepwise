@@ -38,7 +38,8 @@ const (
 	// DriftPositionMismatch is a stored position that differs from the manifest position of
 	// its ID. A retired ID has the position NULL.
 	DriftPositionMismatch DriftKind = 5
-	// DriftDefinitionInvalid is a stored definition that fails rules.ParseLevel.
+	// DriftDefinitionInvalid is a stored definition that fails rules.ParseLevel. Its reason names
+	// the codes of the problems and no other text of the stored bytes.
 	DriftDefinitionInvalid DriftKind = 6
 )
 
@@ -259,9 +260,12 @@ func compareDrift(tree driftTree, stored []importStoredRow) []DriftDifference {
 
 		level, parseErr := rules.ParseLevel(row.definition)
 		if parseErr != nil {
+			reason := "the stored definition fails the level rules"
+			if codes := levelProblemCodes(parseErr); codes != "" {
+				reason += ": " + codes
+			}
 			out = append(out, DriftDifference{
-				Kind: DriftDefinitionInvalid, ID: row.id, Version: row.version,
-				Reason: "the stored definition fails the level rules: " + parseErr.Error(),
+				Kind: DriftDefinitionInvalid, ID: row.id, Version: row.version, Reason: reason,
 			})
 		} else if reason := columnMismatch(row, level); reason != "" {
 			out = append(out, DriftDifference{
