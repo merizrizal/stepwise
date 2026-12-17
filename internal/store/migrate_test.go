@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -355,4 +356,137 @@ func TestMigrateHelperProcess(t *testing.T) {
 		t.Fatalf("migrate: %v", err)
 	}
 	fmt.Fprintln(os.Stdout, "migrate-helper-ok")
+}
+
+// highestEmbeddedVersion returns the highest version of the embedded set. Its files are
+// numbered 1, 2, ... with no gap, so the highest version is the count of files.
+func highestEmbeddedVersion(t *testing.T) int {
+	t.Helper()
+	entries, err := fs.ReadDir(embeddedSet(t), ".")
+	if err != nil {
+		t.Fatalf("read the embedded set: %v", err)
+	}
+	return len(entries)
+}
+
+// TestMigrateMethodFreshDatabaseTwice uses only the exported API. Open leaves a new database at
+// version 0 with no table. Migrate applies the embedded set, and the stored version becomes the
+// highest embedded version. A second Migrate changes neither the version nor the schema (SR-M2).
+func TestMigrateMethodFreshDatabaseTwice(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "level.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if got := userVersion(t, s.db); got != 0 {
+		t.Fatalf("user_version after Open = %d, want 0 (Open does not migrate)", got)
+	}
+
+	if err := s.Migrate(); err != nil {
+		t.Fatalf("first Migrate: %v", err)
+	}
+	highest := highestEmbeddedVersion(t)
+	if got := userVersion(t, s.db); got != highest {
+		t.Fatalf("user_version after the first Migrate = %d, want %d", got, highest)
+	}
+	if got := tableNames(t, s.db); !slices.Equal(got, migrateTables) {
+		t.Fatalf("tables after the first Migrate = %v, want %v", got, migrateTables)
+	}
+	before := schemaSnapshot(t, s.db)
+
+	if err := s.Migrate(); err != nil {
+		t.Fatalf("second Migrate: %v", err)
+	}
+	if got := userVersion(t, s.db); got != highest {
+		t.Errorf("user_version after the second Migrate = %d, want %d", got, highest)
+	}
+	if after := schemaSnapshot(t, s.db); after != before {
+		t.Errorf("second Migrate changed the schema:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
+// TestMigrateMethodRefusesNewerSchemaUnchanged stores a version one above the highest embedded
+// version, with a test-only write to the database handle. Migrate returns an error, and the
+// version and the schema stay unchanged (SR-M3).
+func TestMigrateMethodRefusesNewerSchemaUnchanged(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "level.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if err := s.Migrate(); err != nil {
+		t.Fatalf("setup Migrate: %v", err)
+	}
+	newer := highestEmbeddedVersion(t) + 1
+	if _, err := s.db.ExecContext(t.Context(), fmt.Sprintf("PRAGMA user_version = %d", newer)); err != nil {
+		t.Fatalf("set newer version: %v", err)
+	}
+	before := schemaSnapshot(t, s.db)
+
+	if err := s.Migrate(); err == nil {
+		t.Fatal("Migrate of a newer schema succeeded, want an error")
+	}
+	if got := userVersion(t, s.db); got != newer {
+		t.Errorf("user_version = %d, want %d (unchanged)", got, newer)
+	}
+	if after := schemaSnapshot(t, s.db); after != before {
+		t.Errorf("refused Migrate changed the schema:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
+// TestMigrateMethodThenDriftGuardNoAutoImport is the first-run path through the exported API
+// (SR-X2, SR-L10). Open and Migrate on a new database import nothing, so levels stays empty.
+// The drift guard refuses the valid fixture with one difference of kind DriftFileWithoutStoredRow
+// for each file, and the refused guard changes nothing. After Import the guard passes.
+func TestMigrateMethodThenDriftGuardNoAutoImport(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "level.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if err := s.Migrate(); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	tree := os.DirFS(importFixtureDir)
+	levelCount := func() int {
+		return countRows(t, s.db, "SELECT COUNT(*) FROM levels")
+	}
+	if n := levelCount(); n != 0 {
+		t.Fatalf("levels after Open and Migrate = %d rows, want 0 (no auto-import)", n)
+	}
+
+	beforeGuard := tableDump(t, s.db)
+	var drift *DriftError
+	if err := s.CheckDrift(tree); !errors.As(err, &drift) {
+		t.Fatalf("CheckDrift on an empty database = %v, want *DriftError", err)
+	}
+	if len(drift.Failures) != 0 {
+		t.Errorf("structural failures = %v, want none for the valid fixture", drift.Failures)
+	}
+	var files []string
+	for _, d := range drift.Differences {
+		if d.Kind != DriftFileWithoutStoredRow {
+			t.Errorf("difference of kind %d for %s version %d, want kind %d",
+				d.Kind, d.ID, d.Version, DriftFileWithoutStoredRow)
+		}
+		files = append(files, fmt.Sprintf("%s@%d", d.ID, d.Version))
+	}
+	slices.Sort(files)
+	if want := []string{"builder-straight-run@1", "explorer-straight-run@1"}; !slices.Equal(files, want) {
+		t.Errorf("differences = %v, want one for each file %v", files, want)
+	}
+	if after := tableDump(t, s.db); after != beforeGuard {
+		t.Error("the refused guard run changed the database")
+	}
+	if n := levelCount(); n != 0 {
+		t.Fatalf("levels after the refused guard = %d rows, want 0", n)
+	}
+
+	report := requireImport(t, s, tree)
+	if report.Inserted != 2 {
+		t.Fatalf("import inserted %d levels, want 2", report.Inserted)
+	}
+	if err := s.CheckDrift(tree); err != nil {
+		t.Fatalf("CheckDrift after Import = %v, want nil", err)
+	}
 }

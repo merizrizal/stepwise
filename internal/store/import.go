@@ -210,11 +210,7 @@ func (s *Store) importWith(fsys fs.FS, insertHook, updateHook func(index int) er
 		return ImportReport{}, err
 	}
 
-	set, err := defaultMigrations()
-	if err != nil {
-		return ImportReport{}, err
-	}
-	if err := migrate(s.db, set); err != nil {
+	if err := s.Migrate(); err != nil {
 		return ImportReport{}, err
 	}
 

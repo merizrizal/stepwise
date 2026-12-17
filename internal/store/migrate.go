@@ -120,3 +120,21 @@ func migrate(db *sql.DB, migrations fs.FS) error {
 	}
 	return nil
 }
+
+// Migrate applies the pending forward migrations of the embedded set to the
+// database, in version order, inside one immediate transaction. The write lock
+// is taken when the transaction begins, so a concurrent migration or import
+// waits and then finds the schema current (SR-M5). A failed migration leaves
+// the stored version unchanged and returns an error. A database whose schema
+// version is newer than the highest embedded version is refused with an error
+// and is not changed (SR-M3). A second call on a current database changes
+// nothing. Migrate imports no level, runs no drift guard and writes no output
+// (SR-L10, SR-X5). Open does not call it; the caller decides when to migrate
+// (ADR 0002 section 3.4).
+func (s *Store) Migrate() error {
+	set, err := defaultMigrations()
+	if err != nil {
+		return err
+	}
+	return migrate(s.db, set)
+}
