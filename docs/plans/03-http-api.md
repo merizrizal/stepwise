@@ -3,7 +3,7 @@
 ## 1. Plan Identity and Objective
 
 - **Plan status (planner self-assessment):** `PLAN_READY`. This is **not** independent plan acceptance, not `PREFLIGHT_PASS`, and not permission to implement. The contract-level `PREFLIGHT_PASS` of the Phase 03 task contract (on `436c516`) does **not** cover this plan (it ran when no plan existed).
-- **Approval:** approved by the product owner on 2026-12-20 (the owner's message "For now I accept and approve the document", `REPORTED`), recorded by the committing session at commit time. No independent plan review was run. Approval alone authorizes no implementation. The recommended path from here is: a plan-level implementation preflight in a fresh session, recorded as a later section of this file (the Phase 02 plan §13 is the precedent); then a separately authorized `chunked-implementation` run. The preflight has not happened.
+- **Approval:** approved by the product owner on 2026-12-20 (the owner's message "For now I accept and approve the document", `REPORTED`), recorded by the committing session at commit time. No independent plan review was run. Approval alone authorizes no implementation. The recommended path from here is: a plan-level implementation preflight in a fresh session, recorded as a later section of this file (the Phase 02 plan §13 is the precedent); then a separately authorized `chunked-implementation` run. The preflight ran on 2026-12-20 and returned `PREFLIGHT_PASS` (§13).
 - **Task boundary:** exactly the approved task contract `docs/tasks/03-http-api.md` (§4 in scope, §5 excluded), governed by ADR 0003 and the PRD amendment D-20 to D-22. Nothing from Phases 04 to 07.
 - **Objective:** expose the rules core and the store through the v1 API so the whole server-side loop works without a browser: the nine PRD endpoints plus `/healthz`, a server command that refuses to listen unless the database equals the mounted level directory, request limits and the failed-recovery cap, JSON logs with a derived player tag, and the contract, performance and load suites (task §1).
 - **Project mode:** **partially implemented (existing project).** Phases 01 and 02 are accepted and merged. `OBSERVED` at planning: 114 tracked files; `internal/rules`, `internal/levelset`, `internal/store`, `cmd/levelcheck`, `cmd/levelimport` and `.github/workflows/ci.yml` exist. There is no HTTP server, no configuration code, no logging code, no limiter and no `/healthz`; no `internal/api`, `internal/limit`, `internal/applog` or `cmd/stepwiseserver`.
@@ -1113,7 +1113,7 @@ Do not check these during planning.
 The planner does not run this prompt. Prerequisites:
 1. An independent review of this plan in a fresh session: **not run**; the owner approved the plan without it (§1).
 2. Owner review and approval of this plan, and its commit: **done** on 2026-12-20 (§1).
-3. A **plan-level implementation preflight** in a fresh session independent of the plan author, recorded as a section of this file (recommended, because the contract-level preflight did not check a plan; not yet done; the owner decides).
+3. A **plan-level implementation preflight** in a fresh session independent of the plan author, recorded as a section of this file (recommended, because the contract-level preflight did not check a plan): **done** on 2026-12-20, `PREFLIGHT_PASS` (§13).
 4. A separate execution authorization naming the mode, the handoff location and the expected hash of this plan as committed. No capability grant is needed (§8.2).
 
 Conservative Chunk 0-only prompt (mode `single-chunk`). Continuous-loop mode must be requested explicitly, and only where real fresh-session orchestration exists.
@@ -1132,3 +1132,68 @@ creating a handoff). No network. No dependency acquisition (go.mod and go.sum st
 Do not push, commit, or create any file outside task §4. Do not change any store, rules, levelset,
 cmd/levelcheck, cmd/levelimport, go.mod, go.sum, workflow or ignore file.
 ```
+
+## 13. Implementation Preflight Record
+
+Recorded at the owner's request on 2026-12-20. This is a record of the verdict. It is not an execution authorization.
+
+- **Mode and pass:** `specification-readiness-authority`, Implementation preflight at plan level, `INITIAL` pass, round 1. It ran in a fresh session, separate from the sessions that wrote, approved-recorded and committed this plan; no subagent was used; read-only; no network.
+- **Base:** `phase-03` at `09db84dddc1b1522212407ba7ee1ae15147cfb91`, tree `101b591bfc6476910bda602f0c8c6e0c5b371a9c`. Clean working tree, no stash, 115 tracked files. The local `origin/phase-03` equals HEAD; the remote and CI were not queried (`UNVERIFIED`). `OBSERVED`.
+- **Toolchain:** go1.27.5 linux/amd64; `CGO_ENABLED=1`; `GOTOOLCHAIN=auto`; gcc 15.2.0. The offline module list printed 26 modules. `OBSERVED`.
+- **Reviewed content:** this plan at SHA-256 `46901dcc46fc1738663286c7272ceb82b52c5c887dedd5412c8a26d4b6c73332` (1,134 lines) plus the §2 hash block and the owner's global agent instructions. Plain `sha256sum -c` gave 39 of 39 OK, before and after the review. No drift.
+- **Later change to this file:** this §13, the §1 Approval bullet's last sentence and §12 item 3 were edited to record the result. They change no rule, chunk, scope, coverage or policy. A later drift check should read that diff and classify it as record-only. The plan's hash after this edit differs from the value above.
+
+### 13.1 Gates (skill §2C)
+
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Task approved (distinct from Git state) | PASS | Task 03, ADR 0003, PRD D-20 to D-22, §1 and handoff provenance agree. The owner's words are `REPORTED`; the plan's approval is the owner's alone (no independent plan review) |
+| Task committed | PASS | Task 03, ADR 0003 and this plan tracked, `git diff HEAD --` empty |
+| Reviewed contract and source freshness | PASS | 39 of 39 hashes OK; HEAD unchanged; historical plan hash explained |
+| Base identified | PASS | `09db84d`, clean tree |
+| Complete document, including the ending | PASS | Task 03 (through Appendix C), this plan (through §12), ADRs 0001 to 0003, the PRD and task 02 read in full |
+| Objectives and outcomes | PASS | Task §1 outcomes 1 to 7 |
+| Scope and exclusions | PASS | Task §4, §5; plan §3 |
+| Acceptance and verification | PASS | Task V-1 to V-12 mapped in §5.3 and §10 |
+| Architecture and security | PASS | ADR 0003 §3.1 to §3.13, INV-1 to INV-10, PRD accepted risks |
+| Prior implementation dependencies | PASS | Phases 01 and 02 present by observation (`go doc`, files) |
+| No blocking contradiction or missing Level 2 decision | PASS | No new product rule; no Level 2 item |
+
+### 13.2 Plan-against-contract checks
+
+- **Coverage:** recomputed by script: 61 HR rules, INV-1 to INV-10, V-1 to V-12, 21 Appendix A rows and 13 Appendix B rows, all mapped; task §8 rows all map. Chunk bodies checked for the named scenarios (P3-PF-04, P3-PF-05 a to e, both tag vectors, HR-R7 assertion, 200 concurrent failures, HR-L9 403 against 422, profile allowlist, golden strip).
+- **Fidelity:** no new product rule. DA-5 arithmetic confirmed (120, 80, 1,800, 60; ceilings 14,400 and 9,936). Chunk 7 bands match the closed forms (60%, 90%, continuous). The `explorer-straight-run` fixture equals the golden test's level document apart from the `id`, so the golden match is expected (still `UNVERIFIED` until Chunk 19).
+- **Scope, order, compile-safety:** no finding. The §7 dependency column equals the chunk bodies; stubs never return a false success.
+- **Executor compatibility:** compatible. Chunks 0 to 25 consecutive, final verification chunk, budget 2, mode `UNSELECTED`.
+- **Capability Readiness:** none blocking. C-DEP not needed; C-NET and C-PERF operational; C-SEC scanner is Level 2, not planned.
+- **Estimates:** 26 rows sum to 71 and 113.5 hours.
+- **Standard library (go1.27.5):** the mux redirects with `307`, not the `301` of ADR 0003 §3.9 (wording only; DA-10 names no status). A `*` request target is answered outside the plan's chain (P3-PL-02).
+
+### 13.3 Non-blocking findings
+
+Each is closed in the execution instruction. None needs another document change.
+
+| ID | Finding | Closure |
+| --- | --- | --- |
+| P3-PL-01 | The tag set by the inner authentication wrapper on a derived request context is invisible to the outer access-log middleware (Chunks 12, 13); the first proof is Chunk 23 | The access-log middleware places a mutable holder on the context; authentication fills it; add an access-line tag assertion in Chunk 13 |
+| P3-PL-02 | `OPTIONS *` is answered by `net/http` before the chain (no `no-store`, `nosniff` or log line) and other `*` targets get a bare 400 from the mux (HR-E4, HR-E1) | Set `Server.DisableGeneralOptionsHandler` in Chunk 21; answer `*` in the outermost handler with the JSON `400 invalid_request`, the headers and an `unmatched` line; raw-socket test (Level 1) |
+| P3-PL-03 | Chunk 23 "a start-up option that injects small numbers" is ambiguous against HR-S2 | The helper-process test code calls the unexported `serve` with an injected `limit.Config`; no production flag or environment variable |
+| P3-PL-04 | Chunk 8's guard allows `internal/api` and `cmd/stepwiseserver` to be absent; Chunks 9 and 20 only re-run and record, and the test file is not in their lists | Allow Chunks 9 and 20 to edit `internal/limit/direction_test.go` only to require presence of the package just created, recorded |
+| P3-PL-05 | (a) DA-11 "length above zero" lets a chunked body skip the 415 rule. (b) A duplicate member inside `program` is read as 422 (`ParseProgram`'s rule) | (a) Decide "has a body" by reading; add a chunked-body test. (b) Record the reading; test a top-level duplicate (400) and a duplicate inside `program` (422 at the second occurrence's path) |
+| P3-PL-06 | The wiring of the cap's alert callback to `applog` is unstated; first proof is Chunk 23 | Wire it where the limiters are built (Chunk 15 or 16); assert exactly one alert line through a buffer logger in Chunk 16 |
+| P3-PL-07 | Notes: §5.6 refers D-03 to §5.5, which has no D-03 row (covered by HR-S3, Chunks 20 and 21); `Open` creates the database file and directory before a drift refusal | No plan change; the executor records the side effect; a stat-before-open refusal is optional Level 1 |
+
+### 13.4 Inputs the owner gives in the execution instruction
+
+1. The execution mode: `single-chunk` (recommended) or `continuous-loop`.
+2. The handoff and evidence location, outside this repository.
+3. The expected SHA-256 of this plan as committed with this §13.
+4. The P3-PL-01 to P3-PL-07 closures above, `GOTOOLCHAIN=local GOPROXY=off`, no dependency acquisition.
+
+No dependency or toolchain grant is needed. Open owner inputs, not blocking implementation: explicit confirmation of Q4 to Q8, Q5 before Phase 07, P3-DSR-11, OQ-02-2, OQ-02-3, G-05, and the ADR 0003 §3.9 `301` wording. Level 2 items blocking: none.
+
+**Not verified:** the owner's approval messages themselves, the remote and CI, Go-level loopback listening, and every build, test and format command (none was run).
+
+**Meaning of the verdict:** a separately authorized `chunked-implementation` run may proceed without routine permission-seeking. The verdict does not authorize edits, a push, a merge or a deployment.
+
+**Verdict:** `PREFLIGHT_PASS`
