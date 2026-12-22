@@ -98,25 +98,26 @@ type serverRoute struct {
 // serverRoutes returns the route table of ADR 0003 section 3.9: the nine
 // endpoints of the PRD and GET /healthz. A route that needs a bearer is wrapped
 // by bearer; the three that are not wrapped are the only ones that need none
-// (HR-A3). A route whose handler is not built yet is served by serverStub, so
-// that no route can look successful. There is no catch-all "/" route: it would
-// be recorded as the pattern of every unknown path.
+// (HR-A3). Creation and recovery of a player and a run use the limits of opts,
+// and recovery also its logger. Every route of the table has its handler. There
+// is no catch-all "/" route: it would be recorded as the pattern of every
+// unknown path.
 func serverRoutes(opts Options) []serverRoute {
-	stub := http.HandlerFunc(serverStub)
 	players := serverStore(opts)
+	limits := serverLimits(opts)
 	bearer := func(next http.Handler) http.Handler {
 		return authRequire(players, next)
 	}
 	return []serverRoute{
-		{"POST /api/v1/players", stub},
-		{"POST /api/v1/players/recover", stub},
-		{"POST /api/v1/players/me/recovery-code", bearer(stub)},
-		{"GET /api/v1/players/me", bearer(stub)},
-		{"PATCH /api/v1/players/me", bearer(stub)},
-		{"DELETE /api/v1/players/me", bearer(stub)},
-		{"GET /api/v1/pathways/{pathway}/levels", bearer(stub)},
-		{"GET /api/v1/levels/{id}", bearer(stub)},
-		{"POST /api/v1/runs", bearer(stub)},
+		{"POST /api/v1/players", playersCreateHandler(players, limits)},
+		{"POST /api/v1/players/recover", playersRecoverHandler(players, limits, serverLogger(opts))},
+		{"POST /api/v1/players/me/recovery-code", bearer(playersReplaceCodeHandler(players))},
+		{"GET /api/v1/players/me", bearer(playersReadHandler(players))},
+		{"PATCH /api/v1/players/me", bearer(playersPatchHandler(players))},
+		{"DELETE /api/v1/players/me", bearer(playersDeleteHandler(players))},
+		{"GET /api/v1/pathways/{pathway}/levels", bearer(levelsPathwayHandler(players))},
+		{"GET /api/v1/levels/{id}", bearer(levelsReadHandler(players))},
+		{"POST /api/v1/runs", bearer(runsHandler(players, limits))},
 		{"GET /healthz", healthHandler(players)},
 	}
 }

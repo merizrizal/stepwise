@@ -14,7 +14,7 @@ import (
 // must find in the go list output. A listed package that is missing fails the
 // check, so an empty listing cannot pass vacuously. A package that does not
 // exist yet is left out until it is created.
-var directionRequiredPresent = []string{"internal/limit", "internal/applog", "internal/api"}
+var directionRequiredPresent = []string{"internal/limit", "internal/applog", "internal/api", "cmd/stepwiseserver"}
 
 // directionRule limits the module packages that one package may import. The
 // rule binds the package and the packages below it. An import is allowed when
