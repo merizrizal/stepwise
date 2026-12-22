@@ -150,12 +150,18 @@ func serverRouter(opts Options) http.Handler {
 // Request.Pattern stays empty for both. A request that matches a route reaches
 // its handler with the writer and the request pointer unchanged: mux records
 // Request.Pattern on the caller's request, and the handler's own status and
-// body pass through. The request target "*" is left to mux.
+// body pass through. The request target "*" is answered invalid_request here,
+// because mux would answer it with no body; Request.Pattern stays empty for it
+// too.
 func serverWrapMux(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		setResponseHeaders(w.Header())
+		if r.RequestURI == "*" {
+			writeError(w, codeInvalidRequest)
+			return
+		}
 		requested := r.URL.EscapedPath()
-		if r.RequestURI != "*" && serverCleanPath(requested) != requested {
+		if serverCleanPath(requested) != requested {
 			writeError(w, codeNotFound)
 			return
 		}

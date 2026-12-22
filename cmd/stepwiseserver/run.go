@@ -5,8 +5,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
 
+	"github.com/merizrizal/stepwise/internal/api"
+	"github.com/merizrizal/stepwise/internal/applog"
 	"github.com/merizrizal/stepwise/internal/store"
 )
 
@@ -22,19 +25,22 @@ const (
 const usageText = "usage: stepwiseserver [-addr host:port] -db database-file -levels level-directory\n" +
 	"The variables STEPWISE_ADDR, STEPWISE_DB and STEPWISE_LEVELS give the same values; a flag wins."
 
-// errNotWired is the result of serve while the command has no listener.
-var errNotWired = errors.New("serving is not wired; nothing is listening")
-
-// serve takes over after a successful start. There is no listener yet, so it
-// opens no socket and never returns success.
-func serve(config, *store.Store) error {
-	return errNotWired
-}
-
-// run starts the server with the command-line arguments args and returns the
-// exit code. Nothing is written to stdout.
+// run starts the server with the command-line arguments args, serves until
+// SIGINT or SIGTERM and returns the exit code. Only the log lines of the server
+// go to stdout; a refused start writes nothing there.
 func run(args []string, stdout, stderr io.Writer) int {
-	return start(args, stderr, serve)
+	return start(args, stderr, func(cfg config, db *store.Store) error {
+		// The signals are caught before the address is bound, so that none of
+		// them ends the process by itself while connections are accepted.
+		stop, abort, release := serveSignals()
+		defer release()
+		ln, err := net.Listen("tcp", cfg.addr)
+		if err != nil {
+			return err
+		}
+		// Only the logger is set, so the limits have their default numbers.
+		return serve(stop, abort, ln, db, api.Options{Logger: applog.New(stdout)})
+	})
 }
 
 // start runs the startup order of ADR 0003 section 3.4: the configuration, then
@@ -88,11 +94,8 @@ func start(args []string, stderr io.Writer, handOff func(config, *store.Store) e
 		return exitFail
 	}
 
-	switch err := handOff(cfg, db); {
-	case errors.Is(err, errNotWired):
-		report(stderr, errNotWired.Error())
-		return exitFail
-	case err != nil:
+	// The text of the error can hold the listen address, so it is not written.
+	if handOff(cfg, db) != nil {
 		report(stderr, "the server stopped with an error")
 		return exitFail
 	}
