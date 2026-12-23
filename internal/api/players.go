@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/merizrizal/stepwise/internal/applog"
 	"github.com/merizrizal/stepwise/internal/store"
@@ -103,6 +105,12 @@ func playersCreateHandler(players Store, limits *limitsSet) http.Handler {
 	})
 }
 
+// playersRecoverWait is the longest time that a recovery waits for its turn when
+// the failed-recovery cap is almost reached. Checks take that long only while the
+// database is locked. The wait and the 5 s busy timeout of the store together
+// stay below the write timeout and the drain time of the server.
+const playersRecoverWait = 5 * time.Second
+
 // playersRecoverHandler returns the handler of POST /api/v1/players/recover,
 // which needs no bearer (HR-P2). The first check that fails decides the answer:
 // the block of the failed-recovery cap, the recovery limit of the client
@@ -115,6 +123,10 @@ func playersCreateHandler(players Store, limits *limitsSet) http.Handler {
 // an empty or malformed one included, gets the one recovery_failed answer and
 // is counted by the cap. A refused body and any other failure of the store are
 // not failed attempts. The line of a failure holds no ID, address or code.
+//
+// Close to the cap a request may have to wait for the checks before it. When its
+// client leaves, or after playersRecoverWait, its code is not checked and stays
+// usable, and the answer is 500, as for a store that is locked for too long.
 func playersRecoverHandler(players Store, limits *limitsSet, logger *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !limits.admitRecovery(w, r) {
@@ -130,12 +142,18 @@ func playersRecoverHandler(players Store, limits *limitsSet, logger *slog.Logger
 		}
 		var id string
 		var err error
-		retryAfter, blocked := limits.recovery.Check(func() (wrong bool) {
+		ctx, cancel := context.WithTimeout(r.Context(), playersRecoverWait)
+		defer cancel()
+		retryAfter, blocked, waitErr := limits.recovery.Check(ctx, func() (wrong bool) {
 			id, err = players.RecoverPlayer(request.Code)
 			return errors.Is(err, store.ErrRecoveryFailed)
 		})
 		if blocked {
 			limitsRefuseBlocked(w, retryAfter)
+			return
+		}
+		if waitErr != nil {
+			writeError(w, codeInternalError)
 			return
 		}
 		if errors.Is(err, store.ErrRecoveryFailed) {

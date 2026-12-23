@@ -1,6 +1,7 @@
 package limit
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -52,8 +53,8 @@ type Cap struct {
 	cooldown     time.Duration
 	alert        func(count, threshold int, window, cooldown time.Duration)
 	failures     int
-	checks       int        // the reservations that are not released
-	released     *sync.Cond // on mu; signals the end of a check
+	checks       int           // the reservations that are not released
+	released     chan struct{} // closed at the next Release; nil while nobody waits
 	windowStart  time.Time
 	blocked      bool
 	blockedUntil time.Time
@@ -73,15 +74,13 @@ func NewCap(cfg CapConfig, clock Clock, alert func(count, threshold int, window,
 	if cfg.Threshold < 1 || cfg.Window <= 0 || cfg.Cooldown <= 0 || clock == nil || alert == nil {
 		panic("limit: invalid cap config")
 	}
-	c := &Cap{
+	return &Cap{
 		clock:     clock,
 		threshold: cfg.Threshold,
 		window:    cfg.Window,
 		cooldown:  cfg.Cooldown,
 		alert:     alert,
 	}
-	c.released = sync.NewCond(&c.mu)
-	return c
 }
 
 // Blocked reports whether recovery is blocked now. While it is, retryAfter is
@@ -111,21 +110,35 @@ func (c *Cap) blockedLocked() (retryAfter time.Duration, blocked bool) {
 //
 // It waits only while the checks under way could, if all of them fail, reach the
 // threshold. The lock is not held during a check, so with fewer failures than
-// that the checks run side by side.
-func (c *Cap) Reserve() (retryAfter time.Duration, blocked bool) {
+// that the checks run side by side. The wait ends with the error of ctx when ctx
+// is done. Nothing is reserved then, and the code must not be checked. A ctx that
+// is done before a wait gives its error too.
+func (c *Cap) Reserve(ctx context.Context) (retryAfter time.Duration, blocked bool, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for {
 		if retryAfter, blocked = c.blockedLocked(); blocked {
-			return retryAfter, true
+			return retryAfter, true, nil
+		}
+		if err := ctx.Err(); err != nil {
+			return 0, false, err
 		}
 		// Without a block the count is below the threshold, so this waits only
 		// while there is a check whose release ends the wait.
 		if c.failures+c.checks < c.threshold {
 			c.checks++
-			return 0, false
+			return 0, false, nil
 		}
-		c.released.Wait()
+		if c.released == nil {
+			c.released = make(chan struct{})
+		}
+		released := c.released
+		c.mu.Unlock()
+		select {
+		case <-released:
+		case <-ctx.Done():
+		}
+		c.mu.Lock()
 	}
 }
 
@@ -135,7 +148,10 @@ func (c *Cap) Release() {
 	defer c.mu.Unlock()
 	c.checks--
 	// One release can end more than one wait: after a trip every one of them.
-	c.released.Broadcast()
+	if c.released != nil {
+		close(c.released)
+		c.released = nil
+	}
 }
 
 // RecordFailure records one failed recovery attempt and reports whether this

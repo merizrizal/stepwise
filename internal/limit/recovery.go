@@ -1,6 +1,9 @@
 package limit
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // Verdict is the answer of Recovery.Admit to one recovery attempt.
 type Verdict int
@@ -81,17 +84,19 @@ func (r *Recovery) Admit(key string) (v Verdict, retryAfter time.Duration) {
 //
 // The caller reads the whole request before Check, so that a slow client holds
 // up no other one. No more codes are checked at the same time than failures are
-// left before the cap trips; an attempt beyond that waits (Cap.Reserve). A panic
-// of check passes through and records no failure.
-func (r *Recovery) Check(check func() (wrong bool)) (retryAfter time.Duration, blocked bool) {
-	if retryAfter, blocked = r.c.Reserve(); blocked {
-		return retryAfter, true
+// left before the cap trips; an attempt beyond that waits (Cap.Reserve). When ctx
+// is done before check has started, check is not run and Check returns the error
+// of ctx. A check that has started is not ended by ctx. A panic of check passes
+// through and records no failure.
+func (r *Recovery) Check(ctx context.Context, check func() (wrong bool)) (retryAfter time.Duration, blocked bool, err error) {
+	if retryAfter, blocked, err = r.c.Reserve(ctx); blocked || err != nil {
+		return retryAfter, blocked, err
 	}
 	defer r.c.Release()
 	if check() {
 		r.Fail()
 	}
-	return 0, false
+	return 0, false, nil
 }
 
 // Fail records one failed recovery attempt, the attempt of an admitted request
