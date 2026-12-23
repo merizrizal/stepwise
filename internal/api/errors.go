@@ -1,6 +1,6 @@
-// Package api holds the HTTP server's wire conventions: the error vocabulary
-// and the response writers. It imports only the standard library and no other
-// package of the module.
+// Package api is the HTTP API of the server: the routes, authentication, the
+// handlers and the wire conventions. Of the module it imports only
+// internal/store, internal/rules, internal/limit and internal/applog (HR-D3).
 package api
 
 import "net/http"
@@ -53,7 +53,8 @@ var errorStatus = map[errorCode]int{
 }
 
 // errorDetail is one entry of the details member of an invalid_program error.
-// Its members are the stable rule code and the JSON path. There is no message
+// Its members are the stable rule code and the JSON path, which holds no name
+// that the client chose (runsDetailPath). There is no message
 // member: the server sends codes, not interface prose (HR-E1).
 type errorDetail struct {
 	Code string `json:"code"`

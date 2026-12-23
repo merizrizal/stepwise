@@ -119,8 +119,8 @@ func (l *limitsSet) allowRun(w http.ResponseWriter, r *http.Request) bool {
 // 3.9). While the cap blocks, every client gets recovery_blocked and no token
 // is taken. Otherwise a token of the client address is taken.
 //
-// This step counts no failure. A handler that it admits, and that then finds
-// the code to be wrong, records that with l.recovery.Fail.
+// This step counts no failure. A handler that it admits checks the code inside
+// l.recovery.Check, which counts a wrong one.
 func (l *limitsSet) admitRecovery(w http.ResponseWriter, r *http.Request) bool {
 	switch verdict, retryAfter := l.recovery.Admit(limitsClientKey(r)); verdict {
 	case limit.Admitted:

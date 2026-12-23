@@ -184,10 +184,77 @@ func TestErrorLogWritesJSONLine(t *testing.T) {
 	var buf bytes.Buffer
 	ErrorLog(New(&buf)).Print("http: something went wrong")
 	m := assertOneLine(t, &buf)
-	if m["msg"] != "http: something went wrong" {
+	assertMembers(t, m)
+	if m["msg"] != "http server: a report without a known kind" {
 		t.Errorf("msg = %v", m["msg"])
 	}
 	if m["level"] != "ERROR" {
 		t.Errorf("level = %v, want ERROR", m["level"])
+	}
+}
+
+// Each text below is one that net/http gives to Server.ErrorLog, filled with an
+// address or a header value. The line of the log says what happened and holds
+// nothing of what the text was filled with (HR-G3).
+func TestErrorLogKeepsNoVariablePartOfAReport(t *testing.T) {
+	const (
+		accept  = "http server: a connection cannot be accepted; retrying"
+		files   = "http server: a connection cannot be accepted, too many open files; retrying"
+		panics  = "http server: a panic ended a connection"
+		length  = "http server: a handler set an invalid Content-Length"
+		both    = "http server: a handler set both Transfer-Encoding and Content-Length"
+		unknown = "http server: a report without a known kind"
+	)
+	cases := []struct{ name, report, want string }{
+		{"accept, IPv4", "http: Accept error: accept tcp 192.0.2.7:59637: accept4: too many open files; retrying in 5ms", files},
+		{"accept, IPv6", "http: Accept error: accept tcp [2001:db8::7]:59637: accept4: too many open files in system; retrying in 1s", files},
+		{"accept, any address", "http: Accept error: accept tcp [::]:59637: accept4: software caused connection abort; retrying in 10ms", accept},
+		{"accept, IPv6 with a zone", "http: Accept error: accept tcp [fe80::7%eth59637]:80: accept4: no buffer space available; retrying in 5ms", accept},
+		{"panic", "http: panic serving 192.0.2.7:59637: value-59637\ngoroutine 7 [running]:\nmain.f()", panics},
+		{"TLS handshake", "http: TLS handshake error from [2001:db8::7]:59637: EOF", unknown},
+		{"content length", `http: invalid Content-Length of "value-59637"`, length},
+		{"both lengths", `http: WriteHeader called with both Transfer-Encoding of "value" and a Content-Length of 59637`, both},
+		{"directory", "http: error reading directory: open /59637: permission denied", unknown},
+		{"second status with an address in place of a caller", "http: superfluous response.WriteHeader call from 192.0.2.7:59637", unknown},
+		{"second status with more after the position", "http: superfluous response.WriteHeader call from main.f (main.go:7) to 192.0.2.7:59637", unknown},
+		{"second status with an address as a caller", "http: superfluous response.WriteHeader call from 192.0.2.7 (59637.go:7)", unknown},
+		{"second status on two lines", "http: superfluous response.WriteHeader call from main.f (main.go:7)\n192.0.2.7:59637", unknown},
+		{"empty", "", unknown},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			ErrorLog(New(&buf)).Print(tc.report)
+			m := assertOneLine(t, &buf)
+			assertMembers(t, m)
+			if m["msg"] != tc.want || m["level"] != "ERROR" {
+				t.Errorf("msg and level = %v and %v, want %q and ERROR", m["msg"], m["level"], tc.want)
+			}
+			delete(m, "time")
+			for _, part := range []string{"192.0.2.7", "2001:db8", "fe80", "[::]", "59637", "value"} {
+				if strings.Contains(m["msg"].(string), part) {
+					t.Errorf("msg %q holds %q", m["msg"], part)
+				}
+			}
+		})
+	}
+}
+
+// A report about a second status names the place in the source that caused it.
+// The name of a function and a source position are fixed when the program is
+// built, so they are kept for the operator.
+func TestErrorLogKeepsTheSourcePositionOfAReport(t *testing.T) {
+	for _, report := range []string{
+		"http: superfluous response.WriteHeader call from main.f (main.go:7)",
+		"http: superfluous response.WriteHeader call from example.test/mod/internal/api.(*writer).WriteHeader (middleware.go:120)",
+		"http: superfluous response.WriteHeader call from example.test/mod%2ev2.f[...].func1.2 (a-b_c.go:1)",
+		"http: response.WriteHeader on hijacked connection from main.f (main.go:7)",
+		"http: response.Write on hijacked connection from main.f (main.go:7)",
+	} {
+		var buf bytes.Buffer
+		ErrorLog(New(&buf)).Print(report)
+		if m := assertOneLine(t, &buf); m["msg"] != report || m["level"] != "ERROR" {
+			t.Errorf("msg and level = %v and %v, want %q and ERROR", m["msg"], m["level"], report)
+		}
 	}
 }

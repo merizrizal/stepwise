@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/merizrizal/stepwise/internal/rules"
 	"github.com/merizrizal/stepwise/internal/store"
@@ -128,10 +130,14 @@ func runsHandler(players Store, limits *limitsSet) http.Handler {
 	})
 }
 
+// runsMaxDetails is the largest number of problems that one invalid_program
+// answer lists, so that a small body cannot draw a large answer (HR-L4).
+const runsMaxDetails = 20
+
 // runsRefuseProgram answers a program that rules refused with err. The problems
 // of a rules.ValidationErrors are 422 invalid_program, each with its code and
-// path, in the order rules gives them. The message of a problem is never sent
-// (HR-E1). Any other error, which rules.ValidateProgram gives for a level that
+// path, in the order rules gives them and no more than the first runsMaxDetails.
+// The message of a problem is never sent (HR-E1). Any other error, which rules.ValidateProgram gives for a level that
 // does not pass the level rules, is 500.
 func runsRefuseProgram(w http.ResponseWriter, err error) {
 	var problems rules.ValidationErrors
@@ -139,9 +145,36 @@ func runsRefuseProgram(w http.ResponseWriter, err error) {
 		writeError(w, codeInternalError)
 		return
 	}
+	problems = problems[:min(len(problems), runsMaxDetails)]
 	details := make([]errorDetail, len(problems))
 	for i, problem := range problems {
-		details[i] = errorDetail{Code: string(problem.Code), Path: problem.Path}
+		details[i] = errorDetail{Code: string(problem.Code), Path: runsDetailPath(problem)}
 	}
 	writeError(w, codeInvalidProgram, withDetails(details...))
+}
+
+// runsDetailPath returns the path of problem without text that the client chose
+// (HR-L4). Only the path of an unexpected member has such text: it ends with the
+// name of the member, and the path of the enclosing object is returned instead.
+//
+// The name can hold dots and brackets, so the path alone does not show where it
+// starts. The message of rules quotes the name. If it ever does not, the empty
+// path is returned rather than one that may hold the name.
+func runsDetailPath(problem rules.ValidationError) string {
+	if problem.Code != rules.CodeUnexpectedMember {
+		return problem.Path
+	}
+	quoted, err := strconv.QuotedPrefix(strings.TrimPrefix(problem.Message, "member "))
+	if err != nil {
+		return ""
+	}
+	name, err := strconv.Unquote(quoted)
+	if err != nil {
+		return ""
+	}
+	parent, found := strings.CutSuffix(problem.Path, name)
+	if !found {
+		return ""
+	}
+	return strings.TrimSuffix(parent, ".")
 }

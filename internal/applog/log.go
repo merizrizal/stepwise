@@ -4,6 +4,8 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"regexp"
+	"strings"
 	"time"
 )
 
@@ -39,10 +41,60 @@ func New(w io.Writer) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(w, nil))
 }
 
-// ErrorLog returns the standard logger for http.Server.ErrorLog. Each line it
-// prints goes through l as an error-level JSON line.
+// ErrorLog returns the standard logger for http.Server.ErrorLog. Each report
+// that net/http prints to it becomes one error-level JSON line of l, whose
+// message is a text of reportMessage and not the report itself.
 func ErrorLog(l *slog.Logger) *log.Logger {
-	return slog.NewLogLogger(l.Handler(), slog.LevelError)
+	return log.New(reportWriter{l}, "", 0)
+}
+
+// reportWriter turns each write of a log.Logger, which is one report, into one
+// line of l.
+type reportWriter struct {
+	l *slog.Logger
+}
+
+func (w reportWriter) Write(p []byte) (int, error) {
+	w.l.Error(reportMessage(string(p)))
+	return len(p), nil
+}
+
+// reportOther is the message of a report of no known kind, such as one that a
+// later Go version adds.
+const reportOther = "http server: a report without a known kind"
+
+// reportKinds gives the message of each kind of report that the server can
+// make: the first entry whose start begins the report and whose part is in it.
+var reportKinds = []struct{ start, part, message string }{
+	{"http: Accept error: ", "too many open files", "http server: a connection cannot be accepted, too many open files; retrying"},
+	{"http: Accept error: ", "", "http server: a connection cannot be accepted; retrying"},
+	{"http: panic serving ", "", "http server: a panic ended a connection"},
+	{"http: invalid Content-Length of ", "", "http server: a handler set an invalid Content-Length"},
+	{"http: WriteHeader called with both ", "", "http server: a handler set both Transfer-Encoding and Content-Length"},
+}
+
+// reportPosition matches the whole of a report about a wrong use of a response
+// writer. It names the function and the source line of the caller, which are
+// fixed when the program is built, and nothing of a request or a connection.
+var reportPosition = regexp.MustCompile(`^http: (superfluous response\.WriteHeader call|response\.WriteHeader on hijacked connection|response\.Write on hijacked connection)` +
+	` from [A-Za-z_][\w./%~()*\[\]-]* \([A-Za-z_][\w.-]*\.go:[0-9]+\)$`)
+
+// reportMessage returns the message that is logged for a report of net/http.
+// Most reports hold a value of the running server: the listen address, the
+// address of a client, a panic value or a header value. None of these may reach
+// the log (HR-G3), so the message is one of the fixed texts above. Only a report
+// that matches reportPosition is kept as it is.
+func reportMessage(report string) string {
+	report = strings.TrimSuffix(report, "\n")
+	if reportPosition.MatchString(report) {
+		return report
+	}
+	for _, kind := range reportKinds {
+		if strings.HasPrefix(report, kind.start) && strings.Contains(report, kind.part) {
+			return kind.message
+		}
+	}
+	return reportOther
 }
 
 // RequestLine writes the access line of one request. An empty pattern is

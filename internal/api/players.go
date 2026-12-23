@@ -107,7 +107,9 @@ func playersCreateHandler(players Store, limits *limitsSet) http.Handler {
 // which needs no bearer (HR-P2). The first check that fails decides the answer:
 // the block of the failed-recovery cap, the recovery limit of the client
 // address, the body, the store (HR-L9; ADR 0003 section 3.9). The first two are
-// decided before the body is read (HR-R8).
+// decided before the body is read (HR-R8). The block is looked at once more just
+// before the store, because the cap can trip while the body arrives; the answer
+// is then the same as before the body.
 //
 // The code goes to the store as it was sent. Every code that the store refuses,
 // an empty or malformed one included, gets the one recovery_failed answer and
@@ -126,9 +128,17 @@ func playersRecoverHandler(players Store, limits *limitsSet, logger *slog.Logger
 			writeError(w, codeInternalError)
 			return
 		}
-		id, err := players.RecoverPlayer(request.Code)
+		var id string
+		var err error
+		retryAfter, blocked := limits.recovery.Check(func() (wrong bool) {
+			id, err = players.RecoverPlayer(request.Code)
+			return errors.Is(err, store.ErrRecoveryFailed)
+		})
+		if blocked {
+			limitsRefuseBlocked(w, retryAfter)
+			return
+		}
 		if errors.Is(err, store.ErrRecoveryFailed) {
-			limits.recovery.Fail()
 			applog.RecoveryFailureLine(logger)
 			writeError(w, codeRecoveryFailed)
 			return

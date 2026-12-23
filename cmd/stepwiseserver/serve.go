@@ -59,8 +59,9 @@ func serveSignals() (stop, abort context.Context, release func()) {
 }
 
 // serveNewServer returns the HTTP server of the command around handler. What
-// net/http reports by itself goes to logger (HR-G1), and "OPTIONS *" reaches
-// handler, so that it is answered and logged like every other request.
+// net/http reports by itself goes to logger, without the addresses that it names
+// (HR-G1, HR-G3). "OPTIONS *" reaches handler, so that it is answered and logged
+// like every other request.
 func serveNewServer(handler http.Handler, logger *slog.Logger) *http.Server {
 	return &http.Server{
 		Handler:                      handler,

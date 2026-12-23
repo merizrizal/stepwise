@@ -1,6 +1,7 @@
 package applog
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"testing"
@@ -28,7 +29,7 @@ func TestTagKnownAnswers(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			sum, err := digest(tc.id)
+			sum, err := digest(tc.id, sha256.Sum256)
 			if err != nil {
 				t.Fatalf("digest(%s) error = %v, want nil", tc.id, err)
 			}
@@ -44,6 +45,15 @@ func TestTagKnownAnswers(t *testing.T) {
 			}
 		})
 	}
+}
+
+// tagCountingHash returns SHA-256 as a function that counts its calls.
+func tagCountingHash() (hash func([]byte) [sha256.Size]byte, count *int) {
+	count = new(int)
+	return func(input []byte) [sha256.Size]byte {
+		*count++
+		return sha256.Sum256(input)
+	}, count
 }
 
 func TestTagRejectsInvalidInput(t *testing.T) {
@@ -62,7 +72,6 @@ func TestTagRejectsInvalidInput(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			before := digestCalls.Load()
 			got, err := Tag(tc.id)
 			if !errors.Is(err, ErrInvalidPlayerID) {
 				t.Fatalf("Tag(%q) error = %v, want ErrInvalidPlayerID", tc.id, err)
@@ -70,20 +79,24 @@ func TestTagRejectsInvalidInput(t *testing.T) {
 			if got != "" {
 				t.Errorf("Tag(%q) = %q, want empty", tc.id, got)
 			}
-			if n := digestCalls.Load() - before; n != 0 {
-				t.Errorf("Tag(%q) computed %d digest(s), want 0", tc.id, n)
+			hashed, count := tagCountingHash()
+			if _, err := digest(tc.id, hashed); !errors.Is(err, ErrInvalidPlayerID) {
+				t.Errorf("digest(%q) error = %v, want ErrInvalidPlayerID", tc.id, err)
+			}
+			if *count != 0 {
+				t.Errorf("digest(%q) hashed %d time(s), want 0", tc.id, *count)
 			}
 		})
 	}
 }
 
 func TestTagHashesOnlyValidInput(t *testing.T) {
-	before := digestCalls.Load()
-	if _, err := Tag("00112233445566778899aabbccddeeff"); err != nil {
-		t.Fatalf("Tag error = %v, want nil", err)
+	hashed, count := tagCountingHash()
+	if _, err := digest("00112233445566778899aabbccddeeff", hashed); err != nil {
+		t.Fatalf("digest error = %v, want nil", err)
 	}
-	if n := digestCalls.Load() - before; n != 1 {
-		t.Errorf("valid Tag computed %d digest(s), want 1", n)
+	if *count != 1 {
+		t.Errorf("a valid ID was hashed %d time(s), want 1", *count)
 	}
 }
 

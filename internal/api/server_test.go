@@ -131,11 +131,6 @@ func TestRouterNoRouteLooksSuccessfulWithZeroOptions(t *testing.T) {
 	}
 }
 
-func TestRouterStubAnswersInternalError(t *testing.T) {
-	rec := serverDo(http.HandlerFunc(serverStub), serverRequest("GET", "/api/v1/players/me", ""))
-	serverCheckError(t, rec, http.StatusInternalServerError, "internal_error")
-}
-
 func TestRouterNotFoundIsTheJSONEnvelope(t *testing.T) {
 	h := New(Options{})
 	targets := []string{

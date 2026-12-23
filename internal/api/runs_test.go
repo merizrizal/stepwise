@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -369,7 +370,7 @@ func TestRunsRefusesAnOutcomeStarOrCountFromTheClient(t *testing.T) {
 		serverCheckError(t, runsPost(h, player, body), http.StatusBadRequest, "invalid_request")
 
 		rec := runsRun(h, player, "zulu", 1, `{"blocks":[],`+member+`}`)
-		runsCheckInvalid(t, rec, errorDetail{Code: "unexpected_member", Path: name})
+		runsCheckInvalid(t, rec, errorDetail{Code: "unexpected_member", Path: ""})
 	}
 	if len(counted.reads) != 0 {
 		t.Errorf("store calls %q, want none", counted.reads)
@@ -653,7 +654,8 @@ func TestRunsPrecedenceOfAnInvalidProgramAndTheLevel(t *testing.T) {
 }
 
 // HR-L4, HR-E1, P3-PL-05: the details of invalid_program are the codes and paths
-// of rules, in its order, and hold no message.
+// of rules, in its order, and hold no message. The path of a member that is not
+// allowed is that of the object around it.
 func TestRunsInvalidProgramDetailsHoldCodesAndPathsOnly(t *testing.T) {
 	st, db := runsSeeded(t)
 	h := New(Options{Store: st, LimitConfig: runsAmple()})
@@ -674,19 +676,15 @@ func TestRunsInvalidProgramDetailsHoldCodesAndPathsOnly(t *testing.T) {
 		{"a string", `"move"`, []errorDetail{{Code: "wrong_type", Path: ""}}},
 		{"an empty object", `{}`, []errorDetail{{Code: "missing", Path: "blocks"}}},
 		{"two problems", `{"blocks":[{"type":"jump"},{"type":"move","speed":2}]}`,
-			[]errorDetail{{Code: "invalid_value", Path: "blocks[0].type"}, {Code: "unexpected_member", Path: "blocks[1].speed"}}},
-		// The path of a member that is not allowed is its name, as rules gives it.
+			[]errorDetail{{Code: "invalid_value", Path: "blocks[0].type"}, {Code: "unexpected_member", Path: "blocks[1]"}}},
 		{"a member that is not allowed", `{"blocks":[],"sprint":1}`,
-			[]errorDetail{{Code: "unexpected_member", Path: "sprint"}}},
+			[]errorDetail{{Code: "unexpected_member", Path: ""}}},
 		{"a block that the level does not allow", runsProgram(runsRepeat(3, runsMove)),
 			[]errorDetail{{Code: "invalid_value", Path: "blocks[0].type"}}},
 		{"more blocks than max_blocks", runsMoves(13), []errorDetail{{Code: "invalid_value", Path: "blocks"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			details, messages, _ := runsProblems(t, st, "zulu", 1, tc.program)
-			if !slices.Equal(details, tc.want) {
-				t.Fatalf("rules gives %v, want %v", details, tc.want)
-			}
+			_, messages, _ := runsProblems(t, st, "zulu", 1, tc.program)
 			rec := runsRun(h, player, "zulu", 1, tc.program)
 			runsCheckInvalid(t, rec, tc.want...)
 
@@ -711,6 +709,76 @@ func TestRunsInvalidProgramDetailsHoldCodesAndPathsOnly(t *testing.T) {
 		})
 	}
 	runsCheckRows(t, db)
+}
+
+// HR-L4, HR-E1: the name of a member that is not allowed is never sent, also when
+// it looks like a path, is empty or needs escapes. The path of the object around
+// it is sent.
+func TestRunsInvalidProgramNeverRepeatsAMemberName(t *testing.T) {
+	st, _ := runsSeeded(t)
+	h := New(Options{Store: st, LimitConfig: runsAmple()})
+	player := authCreate(t, st, "")
+
+	names := []string{
+		"zebra", "", ".", "zebra.", ".zebra", "blocks[7].zebra", "blocks[0]", "body[3].type", "Type",
+		`ze"bra`, `ze\bra`, `" is not allowed here`, "ze\nbra\x00\x7f", "zébra 斑馬 \U0001f993", "\u202e\ufffd", "<zebra>&",
+		strings.Repeat("blocks[1].", 1000),
+	}
+	for _, name := range names {
+		member, err := json.Marshal(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		extra := string(member) + ":1"
+		for path, program := range map[string]string{
+			"":                  `{"blocks":[],` + extra + `}`,
+			"blocks[1]":         `{"blocks":[{"type":"move"},{"type":"move",` + extra + `}]}`,
+			"blocks[0].body[1]": `{"blocks":[{"type":"repeat","count":2,"body":[{"type":"move"},{` + extra + `,"type":"move"}]}]}`,
+		} {
+			rec := runsRun(h, player, "zulu", 1, program)
+			runsCheckInvalid(t, rec, errorDetail{Code: "unexpected_member", Path: path})
+		}
+	}
+}
+
+// If the message of rules does not hold the name in the known form, the path is
+// left out rather than sent with the name in it.
+func TestRunsDetailPathWithoutAKnownMessageIsEmpty(t *testing.T) {
+	for _, message := range []string{"", "zebra is not allowed", `member "other" is not allowed here`, `member "zebra`} {
+		problem := rules.ValidationError{Code: rules.CodeUnexpectedMember, Path: "blocks[0].zebra", Message: message}
+		if got := runsDetailPath(problem); got != "" {
+			t.Errorf("message %q gives path %q, want none", message, got)
+		}
+	}
+}
+
+// HR-L4: an answer lists the first 20 problems and no more, for the problems of
+// both checks, so that a body at the size cap cannot draw a large answer.
+func TestRunsInvalidProgramListsAtMostTwentyProblems(t *testing.T) {
+	st, _ := runsSeeded(t)
+	h := New(Options{Store: st, LimitConfig: runsAmple()})
+	player := authCreate(t, st, "")
+
+	for _, count := range []int{19, 20, 21, 1500} {
+		var want []errorDetail
+		for n := range min(count, 20) {
+			want = append(want, errorDetail{Code: "wrong_type", Path: "blocks[" + strconv.Itoa(n) + "]"})
+		}
+		program := `{"blocks":[` + strings.TrimSuffix(strings.Repeat("1,", count), ",") + `]}`
+		runsCheckInvalid(t, runsRun(h, player, "zulu", 1, program), want...)
+	}
+
+	// A block that the level does not allow is found by rules.ValidateProgram.
+	blocks := make([]string, 30)
+	for n := range blocks {
+		blocks[n] = runsRepeat(3, runsMove)
+	}
+	program := runsProgram(blocks...)
+	found, _, parsed := runsProblems(t, st, "zulu", 1, program)
+	if !parsed || len(found) <= 20 {
+		t.Fatalf("parsed %t with %d problems, want a parsed program with more than 20", parsed, len(found))
+	}
+	runsCheckInvalid(t, runsRun(h, player, "zulu", 1, program), found[:20]...)
 }
 
 // HR-L9, HR-A2: the bearer is checked before the limits, the body, the program

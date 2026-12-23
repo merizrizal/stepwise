@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -329,7 +330,7 @@ func TestServeServerHasTheRecordedValues(t *testing.T) {
 	}
 	server.ErrorLog.Print("a report of the server")
 	lines := serveLines(t, output.String())
-	if len(lines) != 1 || lines[0]["level"] != "ERROR" || lines[0]["msg"] != "a report of the server" {
+	if len(lines) != 1 || lines[0]["level"] != "ERROR" || lines[0]["msg"] != "http server: a report without a known kind" {
 		t.Errorf("want the report as one error line, got %q", output.String())
 	}
 }
@@ -419,6 +420,92 @@ func TestServeWritesTheReportsOfTheHTTPServerAsJSONLines(t *testing.T) {
 	}
 	if strings.Contains(output.String(), "127.0.0.1") {
 		t.Errorf("an address is logged: %q", output.String())
+	}
+}
+
+// serveFailingListener gives each of failures as the result of one Accept, and
+// then accepts.
+type serveFailingListener struct {
+	net.Listener
+	mu       sync.Mutex
+	failures []error
+}
+
+func (l *serveFailingListener) Accept() (net.Conn, error) {
+	l.mu.Lock()
+	if len(l.failures) > 0 {
+		err := l.failures[0]
+		l.failures = l.failures[1:]
+		l.mu.Unlock()
+		return nil, err
+	}
+	l.mu.Unlock()
+	return l.Listener.Accept()
+}
+
+// net/http reports a connection that it cannot accept together with the listen
+// address, and tries again. The log says what happened and holds no address and
+// no port (HR-G1, HR-G3).
+func TestServeLogsNoAddressWhenAConnectionCannotBeAccepted(t *testing.T) {
+	db, _ := serveOpenStore(t)
+	inner, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const port = 59637
+	addrs := []net.Addr{
+		inner.Addr(),
+		&net.TCPAddr{IP: net.ParseIP("192.0.2.7"), Port: port},
+		&net.TCPAddr{IP: net.IPv6unspecified, Port: port},
+		&net.TCPAddr{IP: net.ParseIP("2001:db8::7"), Port: port},
+	}
+	ln := &serveFailingListener{Listener: inner}
+	for _, addr := range addrs {
+		ln.failures = append(ln.failures,
+			&net.OpError{Op: "accept", Net: "tcp", Addr: addr, Err: os.NewSyscallError("accept4", syscall.EMFILE)})
+	}
+	var output serveBuffer
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		done <- serveDraining(ctx, context.Background(), ln, db, api.Options{Logger: applog.New(&output)}, serveDrainTime)
+	}()
+
+	// The answer shows that every failure is over and that the server goes on.
+	serveCheckAnswer(t, serveGet("http://"+inner.Addr().String()+"/healthz"), http.StatusOK, `{"status":"ok"}`+"\n")
+	stop()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	reports := 0
+	for _, line := range serveLines(t, output.String()) {
+		if line["level"] != "ERROR" {
+			continue
+		}
+		reports++
+		if line["msg"] != "http server: a connection cannot be accepted, too many open files; retrying" || len(line) != 3 {
+			t.Errorf("want the fixed report, got %v", line)
+		}
+	}
+	if reports != len(addrs) {
+		t.Errorf("want %d reports, got %d: %q", len(addrs), reports, output.String())
+	}
+	for _, addr := range addrs {
+		host, number, err := net.SplitHostPort(addr.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, part := range []string{host, ":" + number} {
+			// The address "::" is searched with its brackets.
+			if part == "::" {
+				part = "[::]"
+			}
+			if strings.Contains(output.String(), part) {
+				t.Errorf("the log holds %q: %q", part, output.String())
+			}
+		}
 	}
 }
 

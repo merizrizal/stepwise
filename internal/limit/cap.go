@@ -32,8 +32,13 @@ func DefaultCapConfig() CapConfig {
 // The window covers [start, start+window): a failure at start+window opens a
 // new window, and the count resets when a window ends without a trip. A block
 // lasts while now is before its fixed end; the count resets when a block ends.
-// The state is O(1): a failure count, the window start and the blocked-until
-// time.
+// The state is O(1): a failure count, the number of checks under way, the window
+// start and the blocked-until time.
+//
+// Reserve and Release go around the check of a code. The failures counted and
+// the checks under way are together never more than the threshold, so requests
+// that arrive together cannot have more codes checked than the threshold before
+// the cap trips.
 //
 // Every decision (the count, the comparison, the blocked-until time and the
 // alert) is made under one mutex, so concurrent failures give exactly one trip
@@ -47,6 +52,8 @@ type Cap struct {
 	cooldown     time.Duration
 	alert        func(count, threshold int, window, cooldown time.Duration)
 	failures     int
+	checks       int        // the reservations that are not released
+	released     *sync.Cond // on mu; signals the end of a check
 	windowStart  time.Time
 	blocked      bool
 	blockedUntil time.Time
@@ -66,13 +73,15 @@ func NewCap(cfg CapConfig, clock Clock, alert func(count, threshold int, window,
 	if cfg.Threshold < 1 || cfg.Window <= 0 || cfg.Cooldown <= 0 || clock == nil || alert == nil {
 		panic("limit: invalid cap config")
 	}
-	return &Cap{
+	c := &Cap{
 		clock:     clock,
 		threshold: cfg.Threshold,
 		window:    cfg.Window,
 		cooldown:  cfg.Cooldown,
 		alert:     alert,
 	}
+	c.released = sync.NewCond(&c.mu)
+	return c
 }
 
 // Blocked reports whether recovery is blocked now. While it is, retryAfter is
@@ -82,12 +91,51 @@ func NewCap(cfg CapConfig, clock Clock, alert func(count, threshold int, window,
 func (c *Cap) Blocked() (retryAfter time.Duration, blocked bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.blockedLocked()
+}
+
+// blockedLocked is Blocked for a caller that holds the lock.
+func (c *Cap) blockedLocked() (retryAfter time.Duration, blocked bool) {
 	now := c.clock()
 	c.expireLocked(now)
 	if !c.blocked {
 		return 0, false
 	}
 	return ceilSeconds(c.blockedUntil.Sub(now)), true
+}
+
+// Reserve asks to check one code. While recovery is blocked it returns what
+// Blocked returns, and the code must not be checked. Otherwise it reserves one
+// check, and the caller must call Release when the check is over, after
+// RecordFailure when the code was wrong.
+//
+// It waits only while the checks under way could, if all of them fail, reach the
+// threshold. The lock is not held during a check, so with fewer failures than
+// that the checks run side by side.
+func (c *Cap) Reserve() (retryAfter time.Duration, blocked bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for {
+		if retryAfter, blocked = c.blockedLocked(); blocked {
+			return retryAfter, true
+		}
+		// Without a block the count is below the threshold, so this waits only
+		// while there is a check whose release ends the wait.
+		if c.failures+c.checks < c.threshold {
+			c.checks++
+			return 0, false
+		}
+		c.released.Wait()
+	}
+}
+
+// Release ends a check that Reserve allowed.
+func (c *Cap) Release() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.checks--
+	// One release can end more than one wait: after a trip every one of them.
+	c.released.Broadcast()
 }
 
 // RecordFailure records one failed recovery attempt and reports whether this

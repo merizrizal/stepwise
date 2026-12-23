@@ -1,6 +1,8 @@
 package limit
 
 import (
+	"fmt"
+	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -515,5 +517,118 @@ func TestOvershootInFlightBurstBoundedByRequestsInFlight(t *testing.T) {
 	}
 	if v, retry := f.guard.Admit("addr-after"); v != RecoveryBlocked || retry != 10*time.Minute {
 		t.Fatalf("attempt after the trip: %v with retry-after %v, want recovery blocked and 10m0s", v, retry)
+	}
+}
+
+// Of many attempts that were admitted together, only as many check a code as the
+// threshold allows, also when the checks overlap.
+func TestCheckConcurrentAttemptsStopAtTheThreshold(t *testing.T) {
+	const before, attempts = 90, 300
+	f := newRecoveryFixture()
+	capFailN(f.cap, before)
+	room := int64(DefaultCapConfig().Threshold - before)
+	var checked, under, blocked atomic.Int64
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for range attempts {
+		wg.Go(func() {
+			<-start
+			retry, refused := f.guard.Check(func() bool {
+				checked.Add(1)
+				if n := under.Add(1); n > room {
+					t.Errorf("%d checks at the same time, want at most %d", n, room)
+				}
+				runtime.Gosched()
+				under.Add(-1)
+				return true
+			})
+			if refused {
+				blocked.Add(1)
+				if retry != DefaultCapConfig().Cooldown {
+					t.Errorf("retry-after %v, want %v", retry, DefaultCapConfig().Cooldown)
+				}
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	if checked.Load() != room || blocked.Load() != attempts-room {
+		t.Errorf("%d codes checked and %d attempts blocked, want %d and %d", checked.Load(), blocked.Load(), room, attempts-room)
+	}
+	if n := len(f.alerts.snapshot()); n != 1 {
+		t.Errorf("%d alerts, want 1", n)
+	}
+}
+
+// An attempt that waits for the last check before the threshold goes on when that
+// check finds a right code, and is refused when it finds a wrong one.
+func TestCheckWaitingAttemptFollowsTheCheckBeforeIt(t *testing.T) {
+	for _, wrong := range []bool{false, true} {
+		t.Run(fmt.Sprintf("the check before it is wrong: %t", wrong), func(t *testing.T) {
+			f := newRecoveryFixture()
+			capFailN(f.cap, DefaultCapConfig().Threshold-1)
+			ran := false
+			result := make(chan bool)
+			if _, blocked := f.guard.Check(func() bool {
+				go func() {
+					_, blocked := f.guard.Check(func() bool { ran = true; return false })
+					result <- blocked
+				}()
+				return wrong
+			}); blocked {
+				t.Fatal("blocked before the threshold")
+			}
+			if blocked := <-result; blocked != wrong || ran == wrong {
+				t.Errorf("blocked %t and checked %t, want %t and %t", blocked, ran, wrong, !wrong)
+			}
+		})
+	}
+}
+
+// A panic of a check, and a right code, leave neither a failure nor a
+// reservation behind.
+func TestCheckPanicAndRightCodeLeaveNothingBehind(t *testing.T) {
+	clock := newFakeClock()
+	alerts := &capRecorder{}
+	c := NewCap(CapConfig{Threshold: 1, Window: time.Minute, Cooldown: time.Minute}, clock.Now, alerts.record)
+	guard := NewRecovery(NewLimiters(DefaultConfig(), clock.Now).RecoveryIP, c)
+	func() {
+		defer func() {
+			if got := recover(); got != "check" {
+				t.Errorf("recovered %v, want the panic of the check", got)
+			}
+		}()
+		_, _ = guard.Check(func() bool { panic("check") })
+	}()
+	for range 2 {
+		// With a reservation left behind this would wait for ever.
+		if _, blocked := guard.Check(func() bool { return false }); blocked {
+			t.Fatal("blocked without a failure")
+		}
+	}
+	if n := capFailures(c); n != 0 || len(alerts.snapshot()) != 0 {
+		t.Errorf("%d failures and %d alerts, want none", n, len(alerts.snapshot()))
+	}
+}
+
+// The end of a window between two checks resets the count and keeps the check
+// that is under way.
+func TestCheckAcrossTheEndOfAWindow(t *testing.T) {
+	f := newRecoveryFixture()
+	capFailN(f.cap, DefaultCapConfig().Threshold-1)
+	if _, blocked := f.guard.Check(func() bool {
+		f.clock.Advance(DefaultCapConfig().Window)
+		if _, blocked := f.guard.Check(func() bool { return true }); blocked {
+			t.Error("blocked after the end of the window")
+		}
+		return true
+	}); blocked {
+		t.Fatal("blocked before the threshold")
+	}
+	if n := capFailures(f.cap); n != 2 {
+		t.Errorf("count %d, want 2 in the new window", n)
+	}
+	if n := len(f.alerts.snapshot()); n != 0 {
+		t.Errorf("%d alerts, want 0", n)
 	}
 }

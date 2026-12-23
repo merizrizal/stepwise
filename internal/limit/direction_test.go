@@ -2,16 +2,22 @@ package limit
 
 import (
 	"fmt"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
 
 // directionRequiredPresent lists the module packages that the real-tree check
-// must find in the go list output. A listed package that is missing fails the
+// must find among the packages read. A listed package that is missing fails the
 // check, so an empty listing cannot pass vacuously. A package that does not
 // exist yet is left out until it is created.
 var directionRequiredPresent = []string{"internal/limit", "internal/applog", "internal/api", "cmd/stepwiseserver"}
@@ -46,8 +52,7 @@ var directionTargets = []directionTarget{
 	{pkg: "cmd/stepwiseserver"},
 }
 
-// directionRow is one line of go list output: a package and its direct imports
-// from non-test files.
+// directionRow is a package and its direct imports from non-test files.
 type directionRow struct {
 	importPath string
 	imports    []string
@@ -149,19 +154,6 @@ func directionMissing(rows []directionRow, mod string, required []string) []stri
 	return missing
 }
 
-// directionParseRows splits go list output into rows and skips blank lines.
-func directionParseRows(out string) []directionRow {
-	var rows []directionRow
-	for _, line := range strings.Split(out, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) == 0 {
-			continue
-		}
-		rows = append(rows, directionRow{importPath: fields[0], imports: fields[1:]})
-	}
-	return rows
-}
-
 // directionGo runs the go tool in dir and returns its standard output. A missing
 // go tool or a failing command is an error. It is never skipped. The environment
 // is inherited unchanged.
@@ -207,16 +199,65 @@ func directionModulePath(root string) (string, error) {
 	return path, nil
 }
 
-// directionImportRows returns the direct imports of every package below root,
-// read by go list from the module root.
-func directionImportRows(root string) ([]directionRow, error) {
-	out, err := directionGo(root, "list", "-f", `{{.ImportPath}} {{join .Imports " "}}`, "./...")
+// directionImportRows returns the direct imports of every package of the module
+// mod below root, sorted by path. It reads the import declarations of every
+// non-test Go file, whatever system or build tag the file is for: go list would
+// leave out the files that the host does not build. As the go tool does, it skips
+// testdata, vendor, names that start with a dot or an underscore, and directories
+// with their own go.mod.
+func directionImportRows(root, mod string) ([]directionRow, error) {
+	imports := map[string]map[string]bool{}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == root {
+			return nil
+		}
+		name := d.Name()
+		hidden := strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
+		if d.IsDir() {
+			if hidden || name == "testdata" || name == "vendor" {
+				return filepath.SkipDir
+			}
+			if _, err := os.Stat(filepath.Join(p, "go.mod")); err == nil {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if hidden || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), p, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, filepath.Dir(p))
+		if err != nil {
+			return err
+		}
+		pkg := path.Join(mod, filepath.ToSlash(rel))
+		if imports[pkg] == nil {
+			imports[pkg] = map[string]bool{}
+		}
+		for _, spec := range file.Imports {
+			imported, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				return err
+			}
+			imports[pkg][imported] = true
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	rows := directionParseRows(out)
-	if len(rows) == 0 {
-		return nil, fmt.Errorf("go list reported no packages in %s", root)
+	if len(imports) == 0 {
+		return nil, fmt.Errorf("no Go package found in %s", root)
+	}
+	var rows []directionRow
+	for _, pkg := range slices.Sorted(maps.Keys(imports)) {
+		rows = append(rows, directionRow{importPath: pkg, imports: slices.Sorted(maps.Keys(imports[pkg]))})
 	}
 	return rows, nil
 }
@@ -233,8 +274,8 @@ func directionWriteFile(t *testing.T, path, content string) {
 }
 
 // TestDirectionRealTreeFollowsImportRules reads the real module and fails on any
-// forbidden import. It fails too when a required package is missing from the
-// go list output, so that the check cannot pass vacuously. A package that is
+// forbidden import. It fails too when a required package is not found, so that
+// the check cannot pass vacuously. A package that is
 // not created yet is logged, and its rule is checked as soon as it exists.
 func TestDirectionRealTreeFollowsImportRules(t *testing.T) {
 	root, err := directionModuleRoot(".")
@@ -245,12 +286,12 @@ func TestDirectionRealTreeFollowsImportRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, err := directionImportRows(root)
+	rows, err := directionImportRows(root, mod)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if missing := directionMissing(rows, mod, directionRequiredPresent); len(missing) > 0 {
-		t.Fatalf("go list did not report %s (%d packages listed); the check would pass vacuously", strings.Join(missing, ", "), len(rows))
+		t.Fatalf("%s not found (%d packages read); the check would pass vacuously", strings.Join(missing, ", "), len(rows))
 	}
 	present := directionPresent(rows, mod)
 	for _, r := range directionRules {
@@ -377,8 +418,8 @@ func TestDirectionWholeSegmentMatch(t *testing.T) {
 	}
 }
 
-// TestDirectionTemporaryModuleEndToEnd runs the real go list pipeline on a small
-// module in a temporary directory. A limit package that imports store must be
+// TestDirectionTemporaryModuleEndToEnd reads a small module in a temporary
+// directory in the same way as the real one. A limit package that imports store must be
 // the one violation, and nothing else in the module may be flagged.
 func TestDirectionTemporaryModuleEndToEnd(t *testing.T) {
 	dir := t.TempDir()
@@ -391,12 +432,47 @@ func TestDirectionTemporaryModuleEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, err := directionImportRows(dir)
+	rows, err := directionImportRows(dir, mod)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := directionViolations(rows, mod)
 	if len(got) != 1 || !strings.Contains(got[0], "internal/limit imports internal/store") {
 		t.Fatalf("want exactly one violation for internal/limit, got %q", got)
+	}
+}
+
+// TestDirectionReadsFilesOfEveryBuild puts forbidden imports into files that the
+// host does not build. Each of them is a violation. Files that belong to no
+// package of the module are not read.
+func TestDirectionReadsFilesOfEveryBuild(t *testing.T) {
+	const imports = "import _ \"example.test/probe/internal/rules\"\n"
+	dir := t.TempDir()
+	write := func(content string, elements ...string) {
+		directionWriteFile(t, filepath.Join(append([]string{dir}, elements...)...), content)
+	}
+	write("module example.test/probe\n\ngo 1.27\n", "go.mod")
+	write("package rules\n", "internal", "rules", "rules.go")
+	write("package limit\n", "internal", "limit", "limit.go")
+	write("package limit\n\n"+imports, "internal", "limit", "limit_windows.go")
+	write("package limit\n\n"+imports, "internal", "limit", "limit_plan9.go")
+	write("//go:build never\n\npackage applog\n\n"+imports, "internal", "applog", "log.go")
+	write("package limit\n\n"+imports, "internal", "limit", "limit_test.go")
+	write("package x\n\n"+imports, "internal", "limit", "testdata", "x.go")
+	write("package x\n\n"+imports, "internal", "limit", "_x", "x.go")
+	write("module example.test/nested\n", "internal", "limit", "nested", "go.mod")
+	write("package nested\n\n"+imports, "internal", "limit", "nested", "x.go")
+
+	rows, err := directionImportRows(dir, "example.test/probe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := directionViolations(rows, "example.test/probe")
+	want := []string{
+		"internal/applog imports internal/rules: internal/applog may import no module package",
+		"internal/limit imports internal/rules: internal/limit may import no module package",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("want violations %q, got %q", want, got)
 	}
 }

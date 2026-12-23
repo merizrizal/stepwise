@@ -213,9 +213,3 @@ func (u serverUnrouted) WriteHeader(status int) {
 func (u serverUnrouted) Write(p []byte) (int, error) {
 	return len(p), nil
 }
-
-// serverStub answers a route whose handler is not built yet: 500
-// internal_error, never a success.
-func serverStub(w http.ResponseWriter, _ *http.Request) {
-	writeError(w, codeInternalError)
-}

@@ -450,6 +450,58 @@ func TestProcessRefusedStartDoesNotListen(t *testing.T) {
 	}
 }
 
+// processLookupReport starts what the net package writes to stderr when it looks
+// up a host name while GODEBUG has netdns=2.
+const processLookupReport = "go package net: hostLookupOrder("
+
+// A refused start does not try to bind its address at any moment, not even for a
+// short time or with a failure that it hides (HR-S3). The host of the address is
+// a name, so every attempt to bind it begins with a lookup, and the net package
+// reports each lookup on stderr. The last case shows that an attempt does show.
+func TestProcessRefusedStartNeverTriesToBind(t *testing.T) {
+	cases := []struct {
+		name    string
+		prepare func(*testing.T, *runInputs)
+		want    string // a part of stderr
+		lookup  bool
+	}{
+		{"drifted tree", processDrift, processDriftRefusal, false},
+		{"tree with no level file", processEmptyTree, processDriftRefusal, false},
+		{"database newer than the program", processNewerDatabase, processNewerRefusal, false},
+		{"valid start on a taken address", func(t *testing.T, in *runInputs) { runSeed(t, *in) }, processListenRefusal, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			taken, err := net.Listen("tcp", "localhost:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer taken.Close()
+			_, port, err := net.SplitHostPort(taken.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			in := runNewInputs(t)
+			in.addr = net.JoinHostPort("localhost", port)
+			tc.prepare(t, &in)
+			cmd := processCommand(t, processRunCase, in.args()...)
+			cmd.Env = append(cmd.Env, "GODEBUG=netdns=2")
+			child := processStart(t, cmd)
+
+			if code := child.wait(t); code != exitFail {
+				t.Errorf("want exit %d, got %d", exitFail, code)
+			}
+			stderr := child.stderr.String()
+			if !strings.Contains(stderr, tc.want) {
+				t.Errorf("want stderr with %q, got %q", tc.want, stderr)
+			}
+			if got := strings.Contains(stderr, processLookupReport); got != tc.lookup {
+				t.Errorf("an attempt to bind shows: %t, want %t: %q", got, tc.lookup, stderr)
+			}
+		})
+	}
+}
+
 // The checks come before the address is bound. The parent keeps the address
 // taken, so that a start that tried to bind it first would report that failure
 // and not the refusal. The last case shows that the failure to bind does show.

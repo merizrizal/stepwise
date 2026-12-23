@@ -3,18 +3,26 @@ package limit
 import (
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-// sourceForbidden lists the composite literals that handlers must not build by
-// hand. A handler obtains a program only from the parser and a level only from
-// store reads (HR-D6).
-var sourceForbidden = []string{"rules.Program{", "rules.Level{"}
+// sourceRules is the import path below the module of the package whose values
+// handlers must not build by hand, and sourceForbidden lists the types. A handler
+// obtains a program only from the parser and a level only from store reads
+// (HR-D6).
+const sourceRules = "internal/rules"
+
+var sourceForbidden = []string{"Program", "Level"}
 
 // sourceChecked lists the module directories whose Go files are searched. A
 // directory that does not exist yet contributes no files.
@@ -27,29 +35,133 @@ type sourceFile struct {
 	content string
 }
 
-// sourceNormalise removes every whitespace character, so that a literal split
-// by a space or a line break is still found. Comments are not removed, which
-// errs on the side of flagging.
-func sourceNormalise(content string) string {
-	return strings.Join(strings.Fields(content), "")
-}
-
-// sourceFindings returns one message for each non-test file that contains a
-// forbidden literal after normalisation. Test files are ignored.
+// sourceFindings returns one message for each way in which a non-test file
+// builds a forbidden value: a composite literal, also one that is an element of
+// another literal and names no type, and a call of new. A declaration that gives
+// a forbidden type a second name is a finding too, because a literal of that name
+// would not be recognised. A file that cannot be parsed is a finding. Test files
+// are ignored, and the build constraints of a file are not looked at.
+//
+// The search is by syntax. It does not follow a variable that is declared with a
+// forbidden type and filled in later.
 func sourceFindings(files []sourceFile) []string {
 	var out []string
 	for _, f := range files {
 		if strings.HasSuffix(f.path, "_test.go") {
 			continue
 		}
-		body := sourceNormalise(f.content)
-		for _, literal := range sourceForbidden {
-			if strings.Contains(body, literal) {
-				out = append(out, fmt.Sprintf("%s contains %s", f.path, literal))
-			}
+		parsed, err := parser.ParseFile(token.NewFileSet(), f.path, f.content, parser.SkipObjectResolution)
+		if err != nil {
+			out = append(out, fmt.Sprintf("%s cannot be parsed: %v", f.path, err))
+			continue
+		}
+		for _, what := range sourceBuilds(parsed) {
+			out = append(out, fmt.Sprintf("%s contains %s", f.path, what))
 		}
 	}
 	return out
+}
+
+// sourceBuilds returns what file contains of the forms that sourceFindings
+// describes, each once and in the order of the source.
+func sourceBuilds(file *ast.File) []string {
+	names, dot := sourceRulesNames(file)
+
+	// forbidden returns the forbidden type that expr names, or "". A pointer
+	// counts as the type it points to.
+	forbidden := func(expr ast.Expr) string {
+		for {
+			switch e := expr.(type) {
+			case *ast.ParenExpr:
+				expr = e.X
+				continue
+			case *ast.StarExpr:
+				expr = e.X
+				continue
+			case *ast.SelectorExpr:
+				if x, ok := e.X.(*ast.Ident); ok && names[x.Name] && slices.Contains(sourceForbidden, e.Sel.Name) {
+					return "rules." + e.Sel.Name
+				}
+			case *ast.Ident:
+				if dot && slices.Contains(sourceForbidden, e.Name) {
+					return "rules." + e.Name
+				}
+			}
+			return ""
+		}
+	}
+
+	var out []string
+	add := func(what string) {
+		if !slices.Contains(out, what) {
+			out = append(out, what)
+		}
+	}
+	// literal looks at a composite literal of type typ, and at the elements of it
+	// that leave their type out.
+	var literal func(lit *ast.CompositeLit, typ ast.Expr)
+	literal = func(lit *ast.CompositeLit, typ ast.Expr) {
+		if name := forbidden(typ); name != "" {
+			add(name + "{")
+		}
+		var key, value ast.Expr
+		switch typ := typ.(type) {
+		case *ast.ArrayType:
+			value = typ.Elt
+		case *ast.MapType:
+			key, value = typ.Key, typ.Value
+		}
+		elided := func(element, typ ast.Expr) {
+			if inner, ok := element.(*ast.CompositeLit); ok && inner.Type == nil && typ != nil {
+				literal(inner, typ)
+			}
+		}
+		for _, element := range lit.Elts {
+			if pair, ok := element.(*ast.KeyValueExpr); ok {
+				elided(pair.Key, key)
+				element = pair.Value
+			}
+			elided(element, value)
+		}
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CompositeLit:
+			if n.Type != nil {
+				literal(n, n.Type)
+			}
+		case *ast.CallExpr:
+			if fun, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && fun.Name == "new" && len(n.Args) == 1 {
+				if name := forbidden(n.Args[0]); name != "" {
+					add("new(" + name + ")")
+				}
+			}
+		case *ast.TypeSpec:
+			if name := forbidden(n.Type); name != "" {
+				add("a second name for " + name)
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// sourceRulesNames returns the names by which file refers to the rules package,
+// and whether it imports the package into its own scope. The plain name rules
+// always counts, which errs on the side of flagging.
+func sourceRulesNames(file *ast.File) (names map[string]bool, dot bool) {
+	names = map[string]bool{"rules": true}
+	for _, spec := range file.Imports {
+		path, err := strconv.Unquote(spec.Path.Value)
+		if err != nil || spec.Name == nil || (path != sourceRules && !strings.HasSuffix(path, "/"+sourceRules)) {
+			continue
+		}
+		if spec.Name.Name == "." {
+			dot = true
+		}
+		names[spec.Name.Name] = true
+	}
+	return names, dot
 }
 
 // sourceFilesUnder reads the Go files below each directory of dirs, under root.
@@ -110,10 +222,13 @@ func TestSourceRealTreeHasNoHandBuiltValues(t *testing.T) {
 }
 
 // TestSourceSyntheticFilesAreFlagged gives synthetic files to the search. Each
-// forbidden literal is flagged, also when whitespace splits it, while calls to
-// the parser, struct names that only share a prefix, and type references without
-// a literal are not.
+// forbidden value is flagged, whatever the name of the import and the form that
+// builds it, while calls to the parser, struct names that only share a prefix,
+// other packages, and type references without a literal are not.
 func TestSourceSyntheticFilesAreFlagged(t *testing.T) {
+	const aliased = "package api\n\nimport r2 \"example.test/mod/internal/rules\"\n\n"
+	const dotted = "package api\n\nimport . \"example.test/mod/internal/rules\"\n\n"
+	const other = "package api\n\nimport r2 \"example.test/mod/internal/ruleset\"\n\n"
 	cases := []struct {
 		name    string
 		content string
@@ -129,6 +244,20 @@ func TestSourceSyntheticFilesAreFlagged(t *testing.T) {
 		{"longer name", "package api\n\nvar _ = rules.ProgramName{}\n", 0},
 		{"type reference without a literal", "package api\n\nvar _ rules.Level\n", 0},
 		{"clean file", "package api\n\nfunc f() {}\n", 0},
+		{"literal of an aliased import", aliased + "var _ = r2.Program{}\n", 1},
+		{"literal of a dot import", dotted + "var _ = Level{}\n", 1},
+		{"literal split by a comment", "package api\n\nvar _ = rules. /* x */ Level /* y */ {}\n", 1},
+		{"new", "package api\n\nvar _ = new(rules.Level)\n", 1},
+		{"new of an aliased import", aliased + "var _ = new((r2.Program))\n", 1},
+		{"elements without a type", "package api\n\nvar _ = []rules.Level{{}, {}}\n", 1},
+		{"pointer elements without a type", aliased + "var _ = map[string][]*r2.Program{\"a\": {{}}}\n", 1},
+		{"second name of the type", aliased + "type level = r2.Level\n\nvar _ = level{}\n", 1},
+		{"file for another system", "//go:build windows\n\n" + aliased + "var _ = r2.Program{}\n", 1},
+		{"parser call of an aliased import", aliased + "var _, _ = r2.ParseProgram(nil)\n", 0},
+		{"empty list of levels", "package api\n\nvar _ = []rules.Level{}\n", 0},
+		{"same type name of another package", other + "var _ = r2.Program{}\n", 0},
+		{"own type of the same name", "package api\n\ntype Level struct{}\n\nvar _ = Level{}\n", 0},
+		{"literal in a comment or a string", "package api\n\n// rules.Program{}\nvar _ = \"rules.Level{}\"\n", 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

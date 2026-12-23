@@ -615,6 +615,169 @@ func TestPlayersRecoverRateLimitedRequestIsNoFailedAttempt(t *testing.T) {
 	}
 }
 
+// playersHeldBody is a request body that is held back: the first read reports
+// that the handler asks for the body, and waits for release.
+type playersHeldBody struct {
+	io.Reader
+	asked   func()
+	release <-chan struct{}
+}
+
+func (b *playersHeldBody) Read(p []byte) (int, error) {
+	if b.asked != nil {
+		b.asked()
+		b.asked = nil
+	}
+	<-b.release
+	return b.Reader.Read(p)
+}
+
+// playersGateStore counts the codes that reach the store. When gate is set, it
+// is called for each code before the store checks it.
+type playersGateStore struct {
+	Store
+	checked atomic.Int64
+	gate    func()
+}
+
+func (s *playersGateStore) RecoverPlayer(code string) (string, error) {
+	s.checked.Add(1)
+	if s.gate != nil {
+		s.gate()
+	}
+	return s.Store.RecoverPlayer(code)
+}
+
+// playersHeld sends body from count clients, each with its own address, and
+// holds every body back until the handler has asked for all of them. It returns
+// the answers.
+func playersHeld(h http.Handler, count int, body func(n int) string) []*httptest.ResponseRecorder {
+	answers := make([]*httptest.ResponseRecorder, count)
+	release := make(chan struct{})
+	var asked, done sync.WaitGroup
+	asked.Add(count)
+	for n := range answers {
+		held := &playersHeldBody{Reader: strings.NewReader(body(n)), asked: asked.Done, release: release}
+		req := httptest.NewRequest("POST", playersRecoverPath, held)
+		req.RemoteAddr = playersPeer(n)
+		req.Header.Set("Content-Type", "application/json")
+		done.Go(func() { answers[n] = serverDo(h, req) })
+	}
+	asked.Wait()
+	close(release)
+	done.Wait()
+	return answers
+}
+
+// HR-R8, D-06: requests that passed the first check of the block, and whose
+// bodies arrive together, do not get more codes checked than the threshold. The
+// others are answered like every request in the block.
+func TestPlayersRecoverHeldRequestsDoNotPassTheCap(t *testing.T) {
+	const threshold, count = 5, 60
+	st, _ := playersOpenStore(t)
+	gate := &playersGateStore{Store: st}
+	logs := &bytes.Buffer{}
+	h := New(Options{
+		Store:     gate,
+		Logger:    applog.New(logs),
+		Clock:     limitsNewClock().read,
+		CapConfig: limit.CapConfig{Threshold: threshold, Window: 7 * time.Minute, Cooldown: 90 * time.Second},
+	})
+
+	failed := 0
+	for _, rec := range playersHeld(h, count, func(int) string { return playersCodeBody(t, "ZZZZZZ") }) {
+		if rec.Code == http.StatusNotFound {
+			playersCheckFailed(t, rec)
+			failed++
+			continue
+		}
+		limitsCheck429(t, rec, playersBlockedBody, "90")
+	}
+
+	if got := gate.checked.Load(); got != threshold || failed != threshold {
+		t.Errorf("%d codes checked and %d failures answered, want %d of both", got, failed, threshold)
+	}
+	if got := len(playersLines(t, logs, playersAlertMessage)); got != 1 {
+		t.Errorf("%d alert lines, want 1", got)
+	}
+	if got := len(playersLines(t, logs, playersFailureMessage)); got != threshold {
+		t.Errorf("%d failure lines, want %d", got, threshold)
+	}
+}
+
+// HR-R8: a trip while the body arrives keeps the code: it is not checked, and it
+// works after the block.
+func TestPlayersRecoverTripBeforeTheCheckKeepsTheCode(t *testing.T) {
+	st, _ := playersOpenStore(t)
+	id, code := playersSeed(t, st, 10)
+	gate := &playersGateStore{Store: st}
+	clock := limitsNewClock()
+	opts := Options{
+		Store:     gate,
+		Clock:     clock.read,
+		CapConfig: limit.CapConfig{Threshold: 1, Window: 7 * time.Minute, Cooldown: 90 * time.Second},
+	}
+	opts.limits = limitsNew(opts)
+	h := New(opts)
+	right := playersCodeBody(t, code)
+
+	release := make(chan struct{})
+	held := &playersHeldBody{Reader: strings.NewReader(right), release: release, asked: func() {
+		// The request is past the first check of the block. The body of this one
+		// is still on its way, and holds up no other request.
+		playersCheckFailed(t, serverDo(h, playersPost(playersRecoverPath, playersPeer(1), playersCodeBody(t, "ZZZZZZ"))))
+		clock.advance(30 * time.Second)
+		close(release)
+	}}
+	req := httptest.NewRequest("POST", playersRecoverPath, held)
+	req.RemoteAddr = playersPeer(0)
+	req.Header.Set("Content-Type", "application/json")
+	limitsCheck429(t, serverDo(h, req), playersBlockedBody, "60")
+	if got := gate.checked.Load(); got != 1 {
+		t.Errorf("%d codes checked, want 1", got)
+	}
+
+	clock.advance(time.Minute)
+	rec := serverDo(h, playersPost(playersRecoverPath, playersPeer(0), right))
+	if object := playersObject(t, rec, http.StatusOK); object["player_id"] != id {
+		t.Errorf("player_id %v, want %q", object["player_id"], id)
+	}
+}
+
+// D-10: with the default numbers a class of 30 that recovers at the same moment
+// is in the store at the same time. No check waits for another one.
+func TestPlayersRecoverClassIsCheckedSideBySide(t *testing.T) {
+	const class = 30
+	st, _ := playersOpenStore(t)
+	var arrived atomic.Int64
+	all := make(chan struct{})
+	open := sync.OnceFunc(func() { close(all) })
+	gate := &playersGateStore{Store: st, gate: func() {
+		if arrived.Add(1) == class {
+			open()
+		}
+		select {
+		case <-all:
+		case <-time.After(10 * time.Second):
+			t.Error("a check waits for another one")
+			open()
+		}
+	}}
+	h := New(Options{Store: gate, Clock: limitsNewClock().read})
+	bodies := make([]string, class)
+	for n := range bodies {
+		_, code, err := st.CreatePlayer("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		bodies[n] = playersCodeBody(t, code)
+	}
+
+	for _, rec := range playersHeld(h, class, func(n int) string { return bodies[n] }) {
+		playersObject(t, rec, http.StatusOK)
+	}
+}
+
 // HR-R8, HR-R10: the cap trips through the route with one alert line. While it
 // blocks, every client gets one answer before its body is read, no code is
 // checked or used, and no token is taken. The block ends at its fixed time.

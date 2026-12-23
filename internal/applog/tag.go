@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"sync/atomic"
 )
 
 // TagLength is the number of lowercase hex characters kept from the digest.
@@ -23,26 +22,23 @@ const playerIDLength = 32
 // lowercase hex characters. Its text never repeats the input.
 var ErrInvalidPlayerID = errors.New("applog: invalid player id")
 
-// digestCalls counts the digests computed. Tests read it to prove that
-// rejected input is never hashed.
-var digestCalls atomic.Int64
-
 // Tag returns the log tag of a player ID: the first TagLength lowercase hex
 // characters of the SHA-256 digest of tagDomain, one zero byte, and the 16
 // decoded bytes of the ID. The derivation is unkeyed and applies to the
 // 128-bit ID only (ADR 0003 §3.5; HR-G4, HR-G5). Any other input returns
 // ErrInvalidPlayerID and an empty tag, and is not hashed.
 func Tag(id string) (string, error) {
-	sum, err := digest(id)
+	sum, err := digest(id, sha256.Sum256)
 	if err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(sum[:])[:TagLength], nil
 }
 
-// digest returns the full SHA-256 digest of a validated player ID. It is the
-// only function in the package that hashes.
-func digest(id string) ([sha256.Size]byte, error) {
+// digest returns the full digest of a validated player ID by hash, which is
+// SHA-256. It is the only function in the package that hashes. An ID that is not
+// valid is refused before hash is called.
+func digest(id string, hash func([]byte) [sha256.Size]byte) ([sha256.Size]byte, error) {
 	var sum [sha256.Size]byte
 	if len(id) != playerIDLength || !isLowerHex(id) {
 		return sum, ErrInvalidPlayerID
@@ -55,8 +51,7 @@ func digest(id string) ([sha256.Size]byte, error) {
 	input = append(input, tagDomain...)
 	input = append(input, 0)
 	input = append(input, raw...)
-	digestCalls.Add(1)
-	return sha256.Sum256(input), nil
+	return hash(input), nil
 }
 
 // isLowerHex reports whether every byte of s is 0-9 or a-f. It runs before
