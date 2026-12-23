@@ -795,15 +795,15 @@ func (s *playersStuckStore) RecoverPlayer(string) (string, error) {
 }
 
 // HR-R8: next to the cap a recovery waits for the check before it, but not when
-// its client has left and not for longer than playersRecoverWait. Its code does
-// not reach the store.
+// its client has left and not for longer than 5 s, the time that the contract
+// gives. Its code does not reach the store.
 func TestPlayersRecoverWaitForATurnEnds(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		leave time.Duration // 0 when the client stays
 		want  time.Duration
 	}{
-		{"the client stays", 0, playersRecoverWait},
+		{"the client stays", 0, 5 * time.Second},
 		{"the client leaves", time.Second, time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

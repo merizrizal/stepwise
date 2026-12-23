@@ -39,11 +39,13 @@ type sourceFile struct {
 // builds a forbidden value: a composite literal, also one that is an element of
 // another literal and names no type, and a call of new. A declaration that gives
 // a forbidden type, or a list or map of it, a second name is a finding too,
-// because a literal of that name would not be recognised. A file that cannot be parsed is a finding. Test files
-// are ignored, and the build constraints of a file are not looked at.
+// because a literal of that name would not be recognised. A file that cannot be
+// parsed is a finding. Test files are ignored, and the build constraints of a
+// file are not looked at.
 //
 // The search is by syntax. It does not follow a variable that is declared with a
-// forbidden type and filled in later.
+// forbidden type and filled in later, nor a forbidden type that is the argument
+// of a generic type, such as list[rules.Level]{{}}.
 func sourceFindings(files []sourceFile) []string {
 	var out []string
 	for _, f := range files {

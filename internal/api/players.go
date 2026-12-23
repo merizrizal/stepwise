@@ -107,8 +107,11 @@ func playersCreateHandler(players Store, limits *limitsSet) http.Handler {
 
 // playersRecoverWait is the longest time that a recovery waits for its turn when
 // the failed-recovery cap is almost reached. Checks take that long only while the
-// database is locked. The wait and the 5 s busy timeout of the store together
-// stay below the write timeout and the drain time of the server.
+// database is locked. The wait and one 5 s busy timeout of the store together
+// stay below the write timeout and the drain time of the server. That leaves out
+// the time that the body takes, up to the read timeout, and the time that a call
+// queues for a connection of the store: with a locked database either of them can
+// still make a request miss those limits.
 const playersRecoverWait = 5 * time.Second
 
 // playersRecoverHandler returns the handler of POST /api/v1/players/recover,
