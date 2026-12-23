@@ -4,7 +4,7 @@
 **Authority:** This file is a roadmap phase, not an approved implementation task contract.
 **Source requirements:** PRD v0.2 (`docs/prd.md`) — NFR-03, NFR-06, NFR-07 (CI), NFR-08; SP-01 to SP-06 review; PRD "The MVP is done when" (all nine items); PRD suggested chunk 10.
 **Decisions applied:** D-12 (play-test protocol), D-13 (GitHub Actions, started in Phase 01).
-**Decision gaps:** G-10 affects how the image runs the level import; decided in the Phase 02 spec.
+**Decision gaps:** G-10 affects how the image runs the level import; decided in the Phase 02 spec. The behaviour of the server while its database is locked for a long time is open and needs an owner decision before launch (07.4.1).
 
 ## 07.1 Goal
 
@@ -42,6 +42,15 @@ Excluded:
 - [ ] The image runs as a non-root user and needs no external network at runtime.
 - [ ] A parent or guardian is present and gives verbal consent for each play-test session; notes only, with no video, audio, photos, names or schools (D-12).
 
+### 07.4.1 Open before launch: a database that stays locked
+
+Found in the Phase 03 follow-up review (2026-12-23) and reproduced there on a real server. No solution is chosen yet.
+
+- **Trigger:** something outside the server holds the write lock of the SQLite file for many seconds. No client request is known to cause this.
+- **Cause:** the store has four connections and a busy timeout of 5 seconds, and its calls take no context. Calls beyond the first four queue for a connection, four at a time, and neither a client that leaves nor a shutdown ends that wait.
+- **Effect:** with 24 recovery requests at once and the database locked, 12 clients got no answer, and a shutdown passed its 15-second drain time and exited with code 1. The other routes that write to the store should behave the same way; this follows from the code and was not run.
+- **Owner decision:** accept the risk for the MVP, limit the number of concurrent store calls in the server, or give the store calls a context. The last one changes the signature of the store, which is a Level 2 matter (`docs/tasks/03-http-api.md` §10).
+
 ## 07.5 Ordered Tasks
 
 ### Step 1 - Docker image
@@ -58,6 +67,7 @@ Tasks:
 - [ ] Build the Go server and the React app in separate stages; copy both into a small runtime image.
 - [ ] Mount the SQLite file on a volume; run migrations and the level import as decided for G-10 in the Phase 02 spec; the drift guard runs at startup (D-03).
 - [ ] Add a container health check using `/healthz`.
+- [ ] Get the owner decision of 07.4.1 and apply it; check that nothing in the image or its operation (level import, backup, maintenance) holds the write lock for long while the server runs.
 
 Done when:
 
@@ -134,6 +144,7 @@ This phase is done when:
 | ---- | ---------- |
 | Play tests are hard to schedule | Schedule the D-12 sessions while Phases 02–05 are being built |
 | Play tests expose usability problems late | Run a short informal test after Phase 05 with level 1–3 |
+| A database that stays locked leaves requests without an answer and makes a shutdown fail (07.4.1) | Owner decision before launch; keep long write locks away from a running server |
 | Collecting data about children during tests | Record outcomes only, no names, photos or recordings |
 
 ## 07.8 Proposed Requirement Coverage and Handoff
