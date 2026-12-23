@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/merizrizal/stepwise/internal/applog"
@@ -775,6 +777,67 @@ func TestPlayersRecoverClassIsCheckedSideBySide(t *testing.T) {
 
 	for _, rec := range playersHeld(h, class, func(n int) string { return bodies[n] }) {
 		playersObject(t, rec, http.StatusOK)
+	}
+}
+
+// playersStuckStore holds every check of a code until free is closed, like a
+// database that is locked, and answers that the code is right.
+type playersStuckStore struct {
+	Store
+	checked atomic.Int64
+	free    chan struct{}
+}
+
+func (s *playersStuckStore) RecoverPlayer(string) (string, error) {
+	s.checked.Add(1)
+	<-s.free
+	return "0123456789abcdef0123456789abcdef", nil
+}
+
+// HR-R8: next to the cap a recovery waits for the check before it, but not when
+// its client has left and not for longer than 5 s, the time that the contract
+// gives. Its code does not reach the store.
+func TestPlayersRecoverWaitForATurnEnds(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		leave time.Duration // 0 when the client stays
+		want  time.Duration
+	}{
+		{"the client stays", 0, 5 * time.Second},
+		{"the client leaves", time.Second, time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				stuck := &playersStuckStore{free: make(chan struct{})}
+				h := New(Options{
+					Store:     stuck,
+					CapConfig: limit.CapConfig{Threshold: 1, Window: 7 * time.Minute, Cooldown: 90 * time.Second},
+				})
+				body := playersCodeBody(t, "ZZZZZZ")
+				first := make(chan *httptest.ResponseRecorder, 1)
+				go func() { first <- serverDo(h, playersPost(playersRecoverPath, playersPeer(0), body)) }()
+				synctest.Wait()
+
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				if tc.leave > 0 {
+					time.AfterFunc(tc.leave, cancel)
+				}
+				begin := time.Now()
+				rec := serverDo(h, playersPost(playersRecoverPath, playersPeer(1), body).WithContext(ctx))
+				if got := time.Since(begin); got != tc.want {
+					t.Errorf("the wait took %v, want %v", got, tc.want)
+				}
+				serverCheckError(t, rec, http.StatusInternalServerError, "internal_error")
+				if got := stuck.checked.Load(); got != 1 {
+					t.Errorf("%d codes reached the store, want 1", got)
+				}
+
+				close(stuck.free)
+				playersObject(t, <-first, http.StatusOK)
+				playersObject(t, serverDo(h, playersPost(playersRecoverPath, playersPeer(1), body)), http.StatusOK)
+			})
+		})
 	}
 }
 

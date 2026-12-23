@@ -38,12 +38,14 @@ type sourceFile struct {
 // sourceFindings returns one message for each way in which a non-test file
 // builds a forbidden value: a composite literal, also one that is an element of
 // another literal and names no type, and a call of new. A declaration that gives
-// a forbidden type a second name is a finding too, because a literal of that name
-// would not be recognised. A file that cannot be parsed is a finding. Test files
-// are ignored, and the build constraints of a file are not looked at.
+// a forbidden type, or a list or map of it, a second name is a finding too,
+// because a literal of that name would not be recognised. A file that cannot be
+// parsed is a finding. Test files are ignored, and the build constraints of a
+// file are not looked at.
 //
 // The search is by syntax. It does not follow a variable that is declared with a
-// forbidden type and filled in later.
+// forbidden type and filled in later, nor a forbidden type that is the argument
+// of a generic type, such as list[rules.Level]{{}}.
 func sourceFindings(files []sourceFile) []string {
 	var out []string
 	for _, f := range files {
@@ -89,6 +91,26 @@ func sourceBuilds(file *ast.File) []string {
 			}
 			return ""
 		}
+	}
+
+	// contained returns the forbidden types that typ is, or that its elements are
+	// at any depth of lists, maps and pointers.
+	var contained func(typ ast.Expr) []string
+	contained = func(typ ast.Expr) []string {
+		if name := forbidden(typ); name != "" {
+			return []string{name}
+		}
+		switch typ := typ.(type) {
+		case *ast.ParenExpr:
+			return contained(typ.X)
+		case *ast.StarExpr:
+			return contained(typ.X)
+		case *ast.ArrayType:
+			return contained(typ.Elt)
+		case *ast.MapType:
+			return append(contained(typ.Key), contained(typ.Value)...)
+		}
+		return nil
 	}
 
 	var out []string
@@ -137,7 +159,7 @@ func sourceBuilds(file *ast.File) []string {
 				}
 			}
 		case *ast.TypeSpec:
-			if name := forbidden(n.Type); name != "" {
+			for _, name := range contained(n.Type) {
 				add("a second name for " + name)
 			}
 		}
@@ -252,6 +274,9 @@ func TestSourceSyntheticFilesAreFlagged(t *testing.T) {
 		{"elements without a type", "package api\n\nvar _ = []rules.Level{{}, {}}\n", 1},
 		{"pointer elements without a type", aliased + "var _ = map[string][]*r2.Program{\"a\": {{}}}\n", 1},
 		{"second name of the type", aliased + "type level = r2.Level\n\nvar _ = level{}\n", 1},
+		{"named list with elements without a type", "package api\n\ntype list []rules.Level\n\nvar _ = list{{}}\n", 1},
+		{"named map of lists of pointers", aliased + "type m map[string][]*r2.Program\n\nvar _ = m{\"a\": {{}}}\n", 1},
+		{"named list of an own type", "package api\n\ntype Level struct{}\n\ntype list []Level\n\nvar _ = list{{}}\n", 0},
 		{"file for another system", "//go:build windows\n\n" + aliased + "var _ = r2.Program{}\n", 1},
 		{"parser call of an aliased import", aliased + "var _, _ = r2.ParseProgram(nil)\n", 0},
 		{"empty list of levels", "package api\n\nvar _ = []rules.Level{}\n", 0},

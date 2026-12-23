@@ -1,12 +1,15 @@
 package limit
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -533,7 +536,7 @@ func TestCheckConcurrentAttemptsStopAtTheThreshold(t *testing.T) {
 	for range attempts {
 		wg.Go(func() {
 			<-start
-			retry, refused := f.guard.Check(func() bool {
+			retry, refused, _ := f.guard.Check(t.Context(), func() bool {
 				checked.Add(1)
 				if n := under.Add(1); n > room {
 					t.Errorf("%d checks at the same time, want at most %d", n, room)
@@ -569,9 +572,9 @@ func TestCheckWaitingAttemptFollowsTheCheckBeforeIt(t *testing.T) {
 			capFailN(f.cap, DefaultCapConfig().Threshold-1)
 			ran := false
 			result := make(chan bool)
-			if _, blocked := f.guard.Check(func() bool {
+			if _, blocked, _ := f.guard.Check(t.Context(), func() bool {
 				go func() {
-					_, blocked := f.guard.Check(func() bool { ran = true; return false })
+					_, blocked, _ := f.guard.Check(t.Context(), func() bool { ran = true; return false })
 					result <- blocked
 				}()
 				return wrong
@@ -598,11 +601,11 @@ func TestCheckPanicAndRightCodeLeaveNothingBehind(t *testing.T) {
 				t.Errorf("recovered %v, want the panic of the check", got)
 			}
 		}()
-		_, _ = guard.Check(func() bool { panic("check") })
+		_, _, _ = guard.Check(t.Context(), func() bool { panic("check") })
 	}()
 	for range 2 {
 		// With a reservation left behind this would wait for ever.
-		if _, blocked := guard.Check(func() bool { return false }); blocked {
+		if _, blocked, _ := guard.Check(t.Context(), func() bool { return false }); blocked {
 			t.Fatal("blocked without a failure")
 		}
 	}
@@ -616,9 +619,9 @@ func TestCheckPanicAndRightCodeLeaveNothingBehind(t *testing.T) {
 func TestCheckAcrossTheEndOfAWindow(t *testing.T) {
 	f := newRecoveryFixture()
 	capFailN(f.cap, DefaultCapConfig().Threshold-1)
-	if _, blocked := f.guard.Check(func() bool {
+	if _, blocked, _ := f.guard.Check(t.Context(), func() bool {
 		f.clock.Advance(DefaultCapConfig().Window)
-		if _, blocked := f.guard.Check(func() bool { return true }); blocked {
+		if _, blocked, _ := f.guard.Check(t.Context(), func() bool { return true }); blocked {
 			t.Error("blocked after the end of the window")
 		}
 		return true
@@ -630,5 +633,56 @@ func TestCheckAcrossTheEndOfAWindow(t *testing.T) {
 	}
 	if n := len(f.alerts.snapshot()); n != 0 {
 		t.Errorf("%d alerts, want 0", n)
+	}
+}
+
+// An attempt whose context ends while it waits gives up at once: its code is not
+// checked, nothing is counted, and the attempts after it are not affected.
+func TestCheckWaitEndsWithItsContext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newRecoveryFixture()
+		capFailN(f.cap, DefaultCapConfig().Threshold-1)
+		finish, first := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(first)
+			_, _, _ = f.guard.Check(t.Context(), func() bool { <-finish; return false })
+		}()
+		synctest.Wait()
+
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		begin := time.Now()
+		_, blocked, err := f.guard.Check(ctx, func() bool { t.Error("a code was checked"); return true })
+		if blocked || !errors.Is(err, context.DeadlineExceeded) || time.Since(begin) != 5*time.Second {
+			t.Errorf("blocked %t and error %v after %v, want the deadline after 5s", blocked, err, time.Since(begin))
+		}
+
+		// Another attempt still waits, and goes on when the first check ends.
+		ran := make(chan struct{})
+		go func() { _, _, _ = f.guard.Check(t.Context(), func() bool { close(ran); return false }) }()
+		synctest.Wait()
+		close(finish)
+		<-ran
+		<-first
+		synctest.Wait()
+		if n := capFailures(f.cap); n != DefaultCapConfig().Threshold-1 || f.cap.checks != 0 {
+			t.Errorf("%d failures and %d checks, want %d and 0", n, f.cap.checks, DefaultCapConfig().Threshold-1)
+		}
+	})
+}
+
+// An attempt whose context is already done checks no code, although there is
+// room. A block is still reported as a block.
+func TestCheckWithADoneContextChecksNothing(t *testing.T) {
+	f := newRecoveryFixture()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	never := func() bool { t.Error("a code was checked"); return true }
+	if _, blocked, err := f.guard.Check(ctx, never); blocked || !errors.Is(err, context.Canceled) {
+		t.Errorf("blocked %t and error %v, want the error of the context", blocked, err)
+	}
+	capFailN(f.cap, DefaultCapConfig().Threshold)
+	if _, blocked, err := f.guard.Check(ctx, never); !blocked || err != nil {
+		t.Errorf("blocked %t and error %v, want a block", blocked, err)
 	}
 }
