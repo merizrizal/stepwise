@@ -69,6 +69,8 @@ Run these from the repository root with the Go version named in `go.mod`. The CI
 | Level check | `go run ./cmd/levelcheck internal/rules/testdata/levels/valid` | exits 0; warnings are allowed |
 | Level tree check and import | `go run ./cmd/levelcheck -tree <levels-dir>`; `go run ./cmd/levelimport <levels-dir> <database-file>` | the check exits 0; the import exits 0 (1 on a check or import failure, 2 on a usage error) |
 
+To run the API server, import the levels first, then run `go run ./cmd/stepwiseserver -db <database-file> -levels <levels-dir>`. It listens on `:8080` unless `-addr` says otherwise, `STEPWISE_DB`, `STEPWISE_LEVELS` and `STEPWISE_ADDR` can give the same three values, and it refuses to start when the database and the level directory differ. The performance and load tests are skipped unless `STEPWISE_PERF_TESTS=1` is set.
+
 ## Open decisions
 
 Decisions D-01 to D-16 are recorded in the [PRD](docs/prd.md) under "Decisions". Two questions remain open (see the [overview, section 00.10](docs/implementation-plan/00-implementation-overview.md#0010-decision-gaps)):

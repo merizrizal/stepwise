@@ -8,7 +8,7 @@
 
 **Project name:** Stepwise
 
-**Status:** Approved and accepted by the product owner as the current product-requirements baseline. Version 0.2 adds the owner decisions D-03 to D-13 from the 10 December 2026 review of this PRD and its implementation plan, D-14 and D-15 from the Phase 01 scope-readiness review, and D-16 from the Phase 01 draft-specification review, all on the same day, and D-17 to D-19 from the Phase 02 scope-readiness review of 12 December 2026 (see "Decisions"). Version 0.1 (8 December 2026) is the previous approved baseline. PD-001–006 are retained; the new and clarified behavioral constraints in this revision are approved product requirements. PRD approval is not approval of an architecture, implementation contract, implementation or deployment.
+**Status:** Approved and accepted by the product owner as the current product-requirements baseline. Version 0.2 adds the owner decisions D-03 to D-13 from the 10 December 2026 review of this PRD and its implementation plan, D-14 and D-15 from the Phase 01 scope-readiness review, and D-16 from the Phase 01 draft-specification review, all on the same day, and D-17 to D-19 from the Phase 02 scope-readiness review of 12 December 2026, and D-20 to D-22 from the Phase 03 scope-readiness review of 20 December 2026 (see "Decisions"). Version 0.1 (8 December 2026) is the previous approved baseline. PD-001–006 are retained; the new and clarified behavioral constraints in this revision are approved product requirements. PRD approval is not approval of an architecture, implementation contract, implementation or deployment.
 
 ## Overview
 
@@ -94,13 +94,14 @@ Because the client never judges a run, the interpreter can be tested in isolatio
 
 **API contract (v1)**
 
-The anonymous player ID is a random 128-bit value sent as a bearer token; it is the only credential.
+The anonymous player ID is a random 128-bit value sent as a bearer token; it is the only credential. Logs never carry the ID itself (D-21).
 
 | Method and path | Purpose | Returns |
 | --- | --- | --- |
 | `POST /api/v1/players` | Create an anonymous profile; the body carries the current language | Player ID, nickname, avatar, recovery code |
 | `POST /api/v1/players/recover` | Restore a profile from a recovery code; uses up the code | Player ID; the same error for every failed attempt |
 | `POST /api/v1/players/me/recovery-code` | Generate a new recovery code; the previous one stops working | Recovery code |
+| `GET /api/v1/players/me` | Read the caller's profile | Profile: nickname key, avatar key, language |
 | `PATCH /api/v1/players/me` | Change the profile's language; no other field can be changed | Updated profile |
 | `DELETE /api/v1/players/me` | Delete the profile and all progress | 204 |
 | `GET /api/v1/pathways/{pathway}/levels` | Level list for Explorer or Builder | Levels with locked, solved and star state |
@@ -124,7 +125,7 @@ The MVP collects no personal data from children, so it stays clear of the consen
 - **SP-01** No free-text input anywhere a child can type a name, message or other personal detail. Nicknames come from a fixed word list.
 - **SP-02** No email, phone number, birth date, school, location or photo is requested or stored.
 - **SP-03** No chat, comments, sharing or public leaderboard.
-- **SP-04** No third-party analytics, advertising or tracking scripts. Operational logs hold the anonymous player ID, never IP addresses beyond what the reverse proxy needs for rate limiting.
+- **SP-04** No third-party analytics, advertising or tracking scripts. Operational logs hold a non-reversible tag derived from the anonymous player ID, not the ID itself (D-21), and never IP addresses beyond what the reverse proxy needs for rate limiting. The server itself keeps IP addresses in memory only, for rate limiting.
 - **SP-05** No external links a child can follow out of the app.
 - **SP-06** A player can delete their profile and all progress from the settings screen.
 - **SP-07** Any later feature that adds accounts, adult users or user-generated content needs a new privacy review before specification.
@@ -137,7 +138,7 @@ The MVP collects no personal data from children, so it stays clear of the consen
 | NFR-02 | Performance | `POST /runs` responds within 100 ms at p95 for programs within the step limit |
 | NFR-03 | Devices | Playable on a 10-inch tablet and a laptop in current Chrome, Safari and Firefox; touch and mouse both work |
 | NFR-04 | Accessibility | Tap targets at least 48 px; outcome never shown by colour alone |
-| NFR-05 | Abuse limits | Request body capped at 16 KB. Limits are sized so a class of 30 on one shared IP is never blocked (D-10): profile creation about 60 per IP per hour, with bursts allowed; runs about 60 per minute per player ID, with a per-IP ceiling of about 1,500 per minute; recovery about 30 attempts per IP per 10 minutes, plus a server-wide cap on failed recovery attempts that raises an alert in the logs (D-06) |
+| NFR-05 | Abuse limits | Request body capped at 16 KB. Limits are sized so a class of 30 on one shared IP is never blocked (D-10): profile creation about 60 per IP per hour, with bursts allowed; runs about 60 per minute per player ID, with a per-IP ceiling of about 1,500 per minute; recovery about 30 attempts per IP per 10 minutes, plus a server-wide cap on failed recovery attempts that raises an alert in the logs and, when it is reached, also blocks recovery for a cooldown (D-06, D-22) |
 | NFR-06 | Deployment | One Docker image serving the API and the built frontend; SQLite file on a mounted volume |
 | NFR-07 | Testing | Interpreter covered by table-driven tests for every outcome; every shipped level solved in CI. CI runs on GitHub Actions from the first delivery (D-13). A time-limited search for programs shorter than the star target only warns (D-08) |
 | NFR-08 | Observability | Structured JSON logs and a `/healthz` endpoint |
@@ -186,7 +187,7 @@ The chunks run from pure logic outward, so each one builds on behaviour already 
 - **D-03** Level authoring and loading: definitions are versioned JSON files in the repository; CI validates them and checks they are solvable; an import command loads them into the database and rejects the whole import on any failure; the server refuses to start if the database and the repository differ. Decided 2026-12-10.
 - **D-04** Level versions and progress: a new version never takes away a solve, unlock or star; best block count is compared only within one version; a significant redesign gets a new level ID. Decided 2026-12-10.
 - **D-05** Recovery code display: "show code" generates a new code and invalidates the old one; only the hash is stored. Decided 2026-12-10.
-- **D-06** Recovery security: per-IP limit plus a server-wide cap on failed attempts with a log alert; single-use codes; Crockford Base32 with forgiving entry; the same response for every failure. Decided 2026-12-10.
+- **D-06** Recovery security: per-IP limit plus a server-wide cap on failed attempts with a log alert and a recovery block for a cooldown (D-22); single-use codes; Crockford Base32 with forgiving entry; the same response for every failure. Decided 2026-12-10.
 - **D-07** Block counting: every block counts once and `repeat` counts as one block; nesting depth at most 2. Decided 2026-12-10.
 - **D-08** Solvability proof: each level carries a reference solution that CI replays through the interpreter; the solution must reach the goal within the max length and meet the star target when there is one; a search for shorter programs only warns; the solution is never sent to the client. Decided 2026-12-10.
 - **D-09** Shared devices: up to 4 profiles per browser, picked by avatar and nickname. Decided 2026-12-10.
@@ -200,12 +201,17 @@ The chunks run from pure logic outward, so each one builds on behaviour already 
 - **D-17** Level delivery to a running deployment: the level files sit on a directory mounted into the running deployment, so a level change needs no new Docker image. The operator puts the files of a reviewed commit in that directory, runs the import command against the live database, then restarts the server. At runtime, "the repository" in FR-06 and D-03 means that mounted directory. The import command repeats every CI check (FR-06) and rejects the whole import on any failure. The server still reads levels only from the database to serve them; it reads the directory at startup only to compare it with the database. On a fresh volume the import therefore comes before the first start. Decided 2026-12-12.
 - **D-18** Level drift and retention: the repository and the mounted directory keep one file for every level version. The server refuses to start if a level in the database differs from the directory or is missing in it, and also if a level in the directory has not been imported (both directions of D-03). Level rows are never deleted, so a level ID that a redesign replaces (D-04) stays stored and its files stay in the directory. Decided 2026-12-12.
 - **D-19** Profile list entries: a profile stores a stable key for its nickname and for its avatar. The words come from the translation files and the pictures from the bundled art; both lists stay fixed (SP-01). Decided 2026-12-12.
+- **D-20** Profile read: the caller reads its own profile with `GET /api/v1/players/me` (nickname key, avatar key, language). The recovery response still returns only the player ID. Decided 2026-12-20.
+- **D-21** Log tag: operational logs carry a derived, non-reversible tag of the player ID and never the ID itself. The tag is for the 128-bit player ID only. Decided 2026-12-20.
+- **D-22** Recovery cap: when the server-wide cap on failed recovery attempts is reached, the server logs an alert and blocks recovery for a cooldown. The numbers are set in the Phase 03 task contract. Decided 2026-12-20.
 
 **Accepted risks**
 
 - The player ID does not change when a profile is recovered, so someone who once recovered a profile keeps access after a new code is generated. Deferred for the MVP; becomes required if many players are expected at launch.
 - Anyone using a shared device can open any profile stored on it.
 - At runtime the drift guard compares the database with the mounted level directory, not with the repository. That the directory holds the files of a reviewed commit is an operating step that the server cannot check (D-17).
+- After the server-wide cap on failed recovery attempts is reached, recovery on a new device can be denied for the cooldown (D-22). Play on the first device continues.
+- The log tag is pseudonymous, not anonymous: someone who holds a player ID can compute its tag (D-21).
 
 **Open questions**
 
