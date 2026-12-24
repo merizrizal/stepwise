@@ -8,6 +8,47 @@ export type Text = Record<Language, string>;
 
 export type ErrorText = "general" | "recoveryFailed" | "rateLimited" | "recoveryBlocked";
 
+export type PictureName =
+  | "play"
+  | "newPlayer"
+  | "home"
+  | "back"
+  | "settings"
+  | "languages"
+  | "showCode"
+  | "enterCode"
+  | "send"
+  | "erase"
+  | "deletePlayer"
+  | "removeCard"
+  | "confirm"
+  | "tryAgain"
+  | "reload"
+  | "goOn"
+  | "waiting"
+  | "later"
+  | "full"
+  | "noStorage"
+  | "notSaved"
+  | "damagedData"
+  | "notFound"
+  | "notRemoved"
+  | "notDeleted"
+  | "progressLost"
+  | "codeNotWorking"
+  | "notKnown"
+  | "oldCodeEnds"
+  | "noCode"
+  | "writeDown"
+  | "worksOnce"
+  | "noLevels"
+  | "generalError"
+  | "levelSolved"
+  | "levelCurrent"
+  | "levelLocked"
+  | "star"
+  | "cue";
+
 // The type is written out, so that a fault is reported here and only here.
 type Translations = {
   nicknames: Record<NicknameKey, Text>;
@@ -15,6 +56,7 @@ type Translations = {
   pathways: Record<Pathway, Text>;
   neutral: Record<"nickname" | "avatar", Text>;
   errors: Record<ErrorText, Text>;
+  pictures: Record<PictureName, Text>;
 };
 
 export const translations: Translations = {
@@ -98,5 +140,53 @@ export const translations: Translations = {
       id: "Kode belum bisa diperiksa sekarang. Coba lagi nanti, ya.",
       en: "Codes cannot be checked right now. Please try again later.",
     },
+  },
+  // What a screen reader says for a picture. A picture of an action has its name, and
+  // one of a message says the message in short. An avatar, a pathway and the neutral
+  // picture have their words above.
+  pictures: {
+    // Actions.
+    play: { id: "Main", en: "Play" },
+    newPlayer: { id: "Pemain baru", en: "New player" },
+    home: { id: "Ke halaman awal", en: "Go to the start" },
+    back: { id: "Kembali", en: "Back" },
+    settings: { id: "Pengaturan", en: "Settings" },
+    languages: { id: "Bahasa", en: "Language" },
+    showCode: { id: "Tampilkan kode", en: "Show a code" },
+    enterCode: { id: "Masukkan kode", en: "Enter a code" },
+    send: { id: "Kirim", en: "Send" },
+    erase: { id: "Hapus yang terakhir", en: "Erase the last one" },
+    deletePlayer: { id: "Hapus pemain", en: "Delete player" },
+    removeCard: { id: "Singkirkan kartu", en: "Take the card away" },
+    confirm: { id: "Ya", en: "Yes" },
+    tryAgain: { id: "Coba lagi", en: "Try again" },
+    reload: { id: "Buka lagi halaman ini", en: "Open this page again" },
+    goOn: { id: "Lanjutkan", en: "Go on" },
+    // Messages.
+    waiting: { id: "Tunggu sebentar", en: "One moment" },
+    later: { id: "Coba lagi nanti", en: "Try again later" },
+    full: { id: "Semua tempat sudah terisi", en: "All places are taken" },
+    noStorage: { id: "Pemain tidak bisa diingat di sini", en: "Players cannot be remembered here" },
+    notSaved: { id: "Belum tersimpan", en: "Not saved yet" },
+    damagedData: { id: "Ada pemain yang tidak terbaca", en: "Some players cannot be read" },
+    notFound: { id: "Pemain tidak ditemukan", en: "Player not found" },
+    notRemoved: { id: "Kartu belum bisa disingkirkan", en: "The card could not be taken away yet" },
+    notDeleted: { id: "Pemain belum dihapus", en: "Player not deleted yet" },
+    progressLost: { id: "Semua kemajuan akan hilang", en: "All progress will be lost" },
+    codeNotWorking: { id: "Kode tidak berhasil", en: "The code did not work" },
+    notKnown: { id: "Belum diketahui", en: "Not known" },
+    oldCodeEnds: { id: "Kode lama tidak berlaku lagi", en: "The old code stops working" },
+    noCode: { id: "Kode tidak bisa ditampilkan", en: "No code can be shown" },
+    writeDown: { id: "Tulis kodenya", en: "Write the code down" },
+    worksOnce: { id: "Hanya bisa dipakai satu kali", en: "Works only once" },
+    noLevels: { id: "Belum ada level", en: "No levels yet" },
+    generalError: { id: "Ada yang tidak beres", en: "Something went wrong" },
+    // The level map.
+    levelSolved: { id: "Level selesai", en: "Solved level" },
+    levelCurrent: { id: "Level terbuka", en: "Open level" },
+    levelLocked: { id: "Level terkunci", en: "Locked level" },
+    star: { id: "Bintang", en: "Star" },
+    // The second sign of a profile (WR-P2). Its number follows the word.
+    cue: { id: "Tanda", en: "Sign" },
   },
 };

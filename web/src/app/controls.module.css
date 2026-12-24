@@ -1,0 +1,107 @@
+.control {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: var(--target);
+  min-height: var(--target);
+  max-width: 100%;
+  margin: 0;
+  padding: 8px;
+  border: var(--line) solid var(--ink);
+  border-radius: var(--round);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  /* No waiting for a second tap, and no menu or selection after a long press. */
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.control:focus-visible {
+  outline: 5px solid var(--focus);
+  outline-offset: 3px;
+}
+
+/* While the action runs: another line and the hourglass, not only another colour. */
+.control[aria-disabled="true"] {
+  border-style: dashed;
+  cursor: default;
+}
+
+.busy {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.picture {
+  display: block;
+  width: var(--picture);
+  height: var(--picture);
+  max-width: 100%;
+  /* A picture is part of what it stands on, and nothing to drag away. */
+  pointer-events: none;
+}
+
+.busy .picture {
+  width: 100%;
+  height: 100%;
+}
+
+.large {
+  width: var(--large-picture);
+  height: var(--large-picture);
+}
+
+.profile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.cue {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: var(--picture);
+  min-height: var(--picture);
+}
+
+.cue .picture {
+  grid-area: 1 / 1;
+}
+
+/* A tile that covers the empty one and looks like it, and that grows with its number. The
+   number of a damaged list can be long: it goes on in more lines and never ends early,
+   because two marks must not look the same. */
+.numeral {
+  grid-area: 1 / 1;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  box-sizing: content-box;
+  min-width: 27px;
+  max-width: 7ch;
+  min-height: 27px;
+  padding: 4px;
+  border: var(--line) solid var(--ink);
+  border-radius: 10px;
+  background: var(--surface);
+  text-align: center;
+  line-height: 1;
+}

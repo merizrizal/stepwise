@@ -1,0 +1,85 @@
+.frame {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  width: 100%;
+  max-width: 1200px;
+  min-width: 0;
+  margin: 0 auto;
+  padding: var(--gap);
+}
+
+/* Only somebody who moves by the keyboard sees where the focus went. */
+.frame:focus {
+  outline: none;
+}
+
+.frame:focus-visible {
+  outline: 5px solid var(--focus);
+  outline-offset: -5px;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  /* As high as a control, so that the screens begin at the same place. */
+  min-height: 70px;
+}
+
+.ways {
+  display: flex;
+  gap: var(--gap);
+}
+
+/* The place is there also while nothing runs, so that nothing moves. */
+.waiting {
+  display: block;
+  width: var(--picture);
+  height: var(--picture);
+}
+
+.turning {
+  display: block;
+  animation: turn 2s ease-in-out infinite;
+}
+
+@keyframes turn {
+  0%,
+  40% {
+    transform: rotate(0deg);
+  }
+  60%,
+  100% {
+    transform: rotate(180deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turning {
+    animation: none;
+  }
+}
+
+.message {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  padding: var(--gap);
+  border: var(--line) solid var(--ink);
+  border-radius: var(--round);
+  background: var(--notice);
+}
+
+.content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap);
+  min-width: 0;
+  text-align: center;
+}

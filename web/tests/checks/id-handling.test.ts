@@ -23,7 +23,7 @@ interface Rule {
 const client = "api/client.ts";
 const profiles = "storage/profiles.ts";
 const guards = "storage/guards.ts";
-const fakes = "storage/fakes.ts";
+const fakes: readonly string[] = ["app/fakes.ts", "storage/fakes.ts"];
 
 const rules: readonly Rule[] = [
   { name: "fetch", pattern: /\bfetch\b/, only: [client] },
@@ -50,7 +50,7 @@ function readSources(): Sources {
   const root = new URL("../../src/", import.meta.url);
   const paths = readdirSync(root, { recursive: true, encoding: "utf8" })
     .filter((path) => /\.[cm]?[jt]sx?$/.test(path))
-    .filter((path) => !path.endsWith(".test.ts") && path !== fakes);
+    .filter((path) => !path.endsWith(".test.ts") && !fakes.includes(path));
   return new Map(paths.sort().map((path) => [path, readFileSync(new URL(path, root), "utf8")]));
 }
 
@@ -96,7 +96,7 @@ test("only the modules that need it can call the server or reach an ID", (t) => 
   for (const path of [client, profiles, guards, "main.tsx"]) {
     assert.ok(sources.has(path), path);
   }
-  assert.ok(![...sources.keys()].some((path) => path.includes(".test.") || path === fakes));
+  assert.ok(![...sources.keys()].some((path) => path.includes(".test.") || fakes.includes(path)));
   assert.deepEqual(check(sources), []);
   t.diagnostic(`files read: ${sources.size}, rules: ${rules.length}`);
 });
