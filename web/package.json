@@ -6,7 +6,12 @@
     "node": ">=26.15.1 <27"
   },
   "scripts": {
-    "test": "node --test \"tests/checks/*.test.ts\""
+    "dev": "vite",
+    "lint": "biome ci --error-on-warnings",
+    "format": "biome check --write --linter-enabled=false",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"tests/checks/!(build).test.ts\"",
+    "build": "vite build && node --test tests/checks/build.test.ts"
   },
   "dependencies": {
     "react": "19.3.1",
