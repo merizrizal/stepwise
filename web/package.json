@@ -10,7 +10,7 @@
     "lint": "biome ci --error-on-warnings",
     "format": "biome check --write --linter-enabled=false",
     "typecheck": "tsc --noEmit",
-    "test": "node --test \"tests/checks/!(build).test.ts\"",
+    "test": "node --test \"tests/checks/!(build).test.ts\" \"src/**/*.test.ts\"",
     "build": "vite build && node --test tests/checks/build.test.ts",
     "test:browser": "playwright test"
   },
