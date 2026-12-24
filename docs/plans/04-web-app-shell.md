@@ -2,8 +2,8 @@
 
 ## 1. Plan Identity and Objective
 
-- **Plan status (planner self-assessment):** `PLAN_READY`. This is **not** plan approval, not `PREFLIGHT_PASS` and not permission to implement. **No preflight has run** for Phase 04, neither on the contract nor on this plan.
-- **Approval:** approved by the product owner on 2026-12-24 (the owner's message "I have reviewed it, I accept and approve the plan", `REPORTED`), recorded by the committing session at commit time. The approved text is the version with SHA-256 `f56852444690f695b2259a04a3b4cdf5a0e9793fe31b217393c8964dfc874f26`; only this line and the wording that depends on it (the working-tree line below, §12) were changed afterwards. No independent plan review was run. Approval alone authorizes no implementation: next is an implementation preflight in a fresh session, then a separate execution instruction.
+- **Plan status (planner self-assessment):** `PLAN_READY`. This is **not** plan approval, not `PREFLIGHT_PASS` and not permission to implement. The implementation preflight ran later, on 2026-12-24, on the contract and this plan: `PREFLIGHT_PASS`, recorded in §13. **Its closures in §13.3 are binding for the executor.**
+- **Approval:** approved by the product owner on 2026-12-24 (the owner's message "I have reviewed it, I accept and approve the plan", `REPORTED`), recorded by the committing session at commit time. The approved text is the version with SHA-256 `f56852444690f695b2259a04a3b4cdf5a0e9793fe31b217393c8964dfc874f26`; only this line and the wording that depends on it (the working-tree line below, §12) were changed when the approval was recorded; the later edits for the preflight record are listed in §13. No independent plan review was run. Approval alone authorizes no implementation. The preflight has passed (§13); next is a separate execution instruction.
 - **Task boundary:** exactly the approved task contract `docs/tasks/04-web-app-shell.md` (§4 in scope, §5 excluded), governed by ADR 0004 and the PRD with D-23 and D-24. Nothing from Phases 05 to 07.
 - **Objective:** a React web app that takes a child from opening the page to a level map, without sign-up, in Bahasa Indonesia or English (task §1).
 - **Project mode:** **partially implemented.** The Go server, the store, the rules and the level import are accepted and merged (Phases 01 to 03). There is no `web/` directory and no `package.json`. `OBSERVED`.
@@ -1455,7 +1455,7 @@ Not checked during planning.
 | ID | Risk or unknown | Impact | Mitigation or decision | Blocking? |
 | --- | --- | --- | --- | --- |
 | K-1 | A source or this plan changes after planning | Approval, preflight and mapping no longer cover it | Hash check before every chunk. A changed rule, package, version, API behaviour or approval stops the work | Conditional |
-| K-2 | No preflight has run; rev 4 of the task was not reviewed separately; this plan has no independent review | Defects appear late | Owner approval and commit, then an implementation preflight on contract **and** plan in a fresh session | No (process) |
+| K-2 | Rev 4 of the task was not reviewed separately; this plan had no independent plan review, only the preflight of §13 | Defects appear late | The closures of §13.3; evidence for each chunk; the independent implementation review | No (process) |
 | K-3 | The npm grant is missing | Work stops at Chunk 2 | Give C-NPM in the execution instruction | Conditional |
 | K-4 | The approved set does not install exactly, or does not work together | No substitute without the owner | Chunks 2 to 4 come first; stop with the exact difference (Level 2) | Conditional |
 | K-5 | Go tools reach npm packages | Wrong Go results | Chunk 1 before the first install; the format command of ADR 0004 §3.5 | No |
@@ -1479,7 +1479,7 @@ Not checked during planning.
 
 ## 12. Suggested Execution Prompt
 
-The planner does not run this prompt. Before it, each step separately authorized: the owner's approval and commit of this plan (approved on 2026-12-24, §1); an implementation preflight on the committed contract and plan passes in a fresh session; the owner gives an execution instruction.
+The planner does not run this prompt. Before it, each step separately authorized: the owner's approval and commit of this plan (approved on 2026-12-24, §1); an implementation preflight on the committed contract and plan passes in a fresh session (`PREFLIGHT_PASS` on 2026-12-24, §13); the owner gives an execution instruction, with the inputs of §13.4.
 
 ```text
 Use the chunked-implementation skill (with pre-read-discipline; take hashes, git status, test names and
@@ -1496,3 +1496,82 @@ Do not create or change any file in the repository. Do not commit or push.
 ```
 
 Later instructions name their chunk or, for `continuous-loop`, the range. The one that includes Chunk 2 must carry the grant C-NPM of §8.2.
+
+## 13. Implementation Preflight Record
+
+Recorded at the owner's request on 2026-12-24. This is a record of the verdict and of the finding closures. It is not an execution authorization.
+
+- **Mode and pass:** `specification-readiness-authority`, Implementation preflight on the task contract and on this plan, `INITIAL` pass, round 1. It ran in a fresh subagent session that wrote none of the documents; read-only; no network. **Limit on independence:** the session that wrote this plan also briefed the reviewer.
+- **Base:** `phase-04` at `30eb46a9b3b69cc923f58b33d0d3615c974ca6dd`, tree `d063ec1d1fd1869aadeac890defe6ac4ac07403a`. Clean working tree, no stash, 171 tracked files, no `web/`. The local `origin/phase-04` equals HEAD; the remote and CI were not queried (`UNVERIFIED`). `OBSERVED`.
+- **Tools:** go1.27.5, gcc 15.2.0, Node 26.15.1, npm 11.21.3, Google Chrome 159.0.8154.112; no Playwright browser cache. `OBSERVED`.
+- **Reviewed content:** this plan at SHA-256 `ceca4bbf71b50c7743dc265fc6343e559ceaee9605cc684b68e8113a9b2dce9c` (1,498 lines) and the hash block of §2 (46 of 46 OK, before and after). No material drift.
+- **Later change to this file:** this §13, the plan-status and approval lines of §1, risk K-2 and the first paragraph of §12 were edited to record the result. No chunk, coverage row, scope, estimate or policy was edited; the closures of §13.3 add to them. A later drift check should read that diff. The hash of this plan after the edit differs from the value above.
+
+### 13.1 Gates (skill §2C)
+
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Approved, distinct from Git state | PASS | Status lines of ADR 0004 and task 04, §1 of this plan; the owner's words are `REPORTED`. Rev 4 of the task had no separate review, this plan no independent plan review |
+| Contract and plan committed | PASS | Tracked; `git diff HEAD` empty |
+| Source freshness | PASS | Hashes above |
+| Base identified | PASS | `30eb46a`, clean tree |
+| Complete documents, including the endings | PASS | Task 04, ADR 0004, this plan and the PRD read to their ends |
+| Objective and outcomes | PASS | Task §1 |
+| Scope and exclusions | PASS | Task §4, §5; plan §3 |
+| Acceptance and verification | PASS | Task §9, §11; plan §5, §10 |
+| PRD, architecture, security, repository constraints | PASS | No conflict found with ADRs 0001 to 0004 or D-01 to D-24 |
+| Prior accepted behaviour present | PASS | Read in the code: routes, 16 error codes, limits, 32 and 16 keys, `Retry-After`, 401 handling |
+| No blocking contradiction or missing Level 2 decision | PASS | No Level 2 item |
+
+### 13.2 Plan-against-contract checks
+
+- **Coverage:** recounted with a separate script: 86 WR rules, 10 invariants, 20 V rows, 30 edge cases, 41 PRD rows and 6 inputs, 18 and 12 appendix rows. The WR, INV and V maps equal the IDs in the chunk bodies. The PRD, input and appendix rows were matched by count and reading. No scenario of task §9 is wholly unscheduled.
+- **Fidelity:** no approved rule dropped, weakened or added. DA-1 to DA-21 are acceptable as Level 1. DA-10 is visible to a child and close to Level 2; it counts as settled because the owner approved this plan, which names it openly.
+- **Order and safety:** no forward dependency and no false success; undeclared dependencies in P4-PF-03. No chunk needs a Go file or a file outside task §4.
+- **Feasibility confirmed in the code:** the import test skips a directory with its own `go.mod`; an empty `order.txt` is valid; a running server reads imported levels from the database on each request; the drift guard runs only at server start.
+- **Executor:** compatible. **Estimates:** 39 rows sum to 117.5 and 192 hours.
+
+### 13.3 Non-blocking findings and their closures
+
+**The closures are binding for the executor.** Where a closure and a chunk differ, the closure governs. None changes a rule of the task or an ADR.
+
+| ID | Finding | Closure |
+| --- | --- | --- |
+| P4-PF-01 (Level 0) | The test of `web/dist` (Chunk 3) would run in `npm test`, before the build: it fails in a clean copy, or checks an old build | The test runs directly after the build inside the `build` script and is not part of `npm test`. WEB 1 to 6 pass in order in a copy without `dist`, and the test appears by name after the build |
+| P4-PF-02 (Level 1) | If the helper of Chunk 20 builds the Go commands offline, the browser tests fail on GitHub, where the module cache is empty; a local run does not show it | Test helpers inherit the Go environment; no file below `web/` sets `GOPROXY` or `GOTOOLCHAIN`. The executor's shell sets `GOTOOLCHAIN=local` and `GOPROXY=off` locally. The `web` job downloads the Go modules before the browser tests (allowed by ADR 0004 §3.6). The run on GitHub stays reported as unproven |
+| P4-PF-03 (Level 0) | Undeclared dependencies, while §7 allows reordering | Chunk 19 also needs 15, 16 and 17; Chunk 34 also needs 29. Chunk 15 receives "open this profile" as an argument, or Chunk 16 runs before Chunk 15 |
+| P4-PF-04 (Level 0) | The file lists of the screen chunks leave out shared files | Chunks 19 and 23 to 31 may also change `web/src/app/App.tsx`, `web/src/translations.ts`, the picture index, `web/tests/checks/placeholders.ts` and the lint exceptions list, only as far as their own screen needs it, recorded in the report |
+| P4-PF-05 (Level 1) | The copy made before a creation or recovery (Chunks 11, 15) and adding a lost ID again are not placed under the write lock, which ADR 0004 §3.7 requires. A removed ID could survive in a copy | Every write of a backup copy, and adding a lost ID again, runs under the write lock, never held during a call. If the lock does not come before the call, no call is made. Test with damaged data and a held lock: no new copy, no list change, no request |
+| P4-PF-06 (Level 0) | Four checks are weaker than the contract (Chunks 24, 26, 30, 31, 33) | Named tests: (a) the cards with a real network failure as well as a 500; (b) recovering a profile in the other language switches the app and the device default; (c) the delete question shows the avatar, nickname and cue of the open profile; (d) from the map and from settings, one tap to the start screen, then the other profile opens in its own language |
+| P4-PF-07 (Level 0) | Waits of 25 and 30 s reach the usual time limit of a browser test (`INFERRED`), and the growing suite may exceed the 15 minutes of the CI job | Explicit test time limits or a controlled clock. The running time of the browser suite is in each handoff from Chunk 23, and Chunk 38 compares it with the job limit |
+| P4-PF-08 (Level 0) | The grant C-NPM of §8.2 is slightly too narrow: package metadata, repeated clean installs, temporary copies, npm's look-up of its own newest version (`INFERRED`) | Use the wording of §13.4 |
+
+Wording only: Chunk 22 says the workflow starts only on a push; it also runs on pull requests.
+
+### 13.4 Inputs the owner gives in the execution instruction
+
+1. The execution mode: `single-chunk` (recommended at least through Chunk 4, where the package set is proven) or `continuous-loop` with a named range.
+2. The handoff and evidence location, outside this repository, and whether handoffs are allowed in advance in single-chunk mode.
+3. The expected SHA-256 of this plan as committed with this §13.
+4. The grants, as far as the chunks named need them. Proposed wording; **it grants nothing until the owner gives it:**
+
+```text
+C-NPM (from Chunk 2): npm may contact only registry.npmjs.org, to read metadata for and download the packages
+and exact versions of ADR 0004 §3.2, with install scripts off and integrity checks on, writing only below web/,
+the npm cache and temporary clean copies. Set NPM_CONFIG_UPDATE_NOTIFIER=false. No other network use and no
+browser download.
+
+C-FS (from Chunk 1): write the files of task 04 §4, temporary directories, the npm cache and the handoff and
+evidence location. Run loopback servers and the installed Google Chrome for tests. Stop only processes you
+started. No player ID or recovery code in handoffs or saved evidence.
+```
+
+Chunk 0 needs only items 1 to 3; it changes no file and uses no network.
+
+**Not verified:** the owner's messages themselves; the remote and CI; package versions, licences and the SHA of the action; the Go baseline; that Playwright can drive the installed Chrome; every build, test, lint and install (none was run). ADR 0002, tasks 02 and 03, plan 03, some roadmap plans and some code were read in part.
+
+**The verdict needs a new check** when the PRD, ADR 0004, task 04, a rule or chunk of this plan, the package set, the API, its limits, codes or key lists, `ci.yml` or the executor skill changes. The changes that this plan itself schedules do not count.
+
+**Meaning of the verdict:** a separately authorized `chunked-implementation` run may start. The verdict authorizes no edit, chunk, commit, push, merge or deployment.
+
+**Verdict:** `PREFLIGHT_PASS`
