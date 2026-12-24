@@ -6,12 +6,15 @@ import type { AvatarKey, Language, NicknameKey, Pathway } from "./keys.ts";
 
 export type Text = Record<Language, string>;
 
+export type ErrorText = "general" | "recoveryFailed" | "rateLimited" | "recoveryBlocked";
+
 // The type is written out, so that a fault is reported here and only here.
 type Translations = {
   nicknames: Record<NicknameKey, Text>;
   avatars: Record<AvatarKey, Text>;
   pathways: Record<Pathway, Text>;
   neutral: Record<"nickname" | "avatar", Text>;
+  errors: Record<ErrorText, Text>;
 };
 
 export const translations: Translations = {
@@ -75,5 +78,25 @@ export const translations: Translations = {
   neutral: {
     nickname: { id: "Pemain", en: "Player" },
     avatar: { id: "Gambar", en: "Picture" },
+  },
+  // After a call that did not work. None gives a reason, and none says that a
+  // code is wrong or can still be used when that is not known (WR-R8, WR-R9).
+  errors: {
+    general: {
+      id: "Ups, ada yang tidak beres. Kamu bisa mencoba lagi.",
+      en: "Oops, something went wrong. You can try again.",
+    },
+    recoveryFailed: {
+      id: "Kode ini tidak berhasil. Periksa kodenya, lalu coba lagi.",
+      en: "This code did not work. Check the code and try again.",
+    },
+    rateLimited: {
+      id: "Tunggu sebentar, ya. Nanti kamu bisa mencoba lagi.",
+      en: "Please wait a little. Then you can try again.",
+    },
+    recoveryBlocked: {
+      id: "Kode belum bisa diperiksa sekarang. Coba lagi nanti, ya.",
+      en: "Codes cannot be checked right now. Please try again later.",
+    },
   },
 };

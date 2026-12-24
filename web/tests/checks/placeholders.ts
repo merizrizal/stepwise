@@ -20,4 +20,5 @@ export const placeholderWords: readonly Placeholder[] = [
   { subject: "avatars", waitsFor: draftWords },
   { subject: "pathways", waitsFor: draftWords },
   { subject: "neutral", waitsFor: draftWords },
+  { subject: "errors", waitsFor: draftWords },
 ];
