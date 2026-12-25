@@ -1,24 +1,29 @@
 // One stored profile on the start screen: avatar, nickname and cue, and what is the
-// matter with it (WR-P1, WR-P2, WR-P4, WR-P5).
+// matter with it (WR-P1, WR-P2, WR-P4, WR-P5, WR-K4).
 
 import { Control, Cue, Picture, useApp, useLanguage, useNow } from "../app/controls.tsx";
 import { signs } from "../art/index.ts";
 import type { ProfileHandle } from "../storage/profiles.ts";
 import { nicknameWord } from "../text.ts";
+import { notSavedName, offersSaving, openNotSaved } from "./explanations.ts";
 import styles from "./ProfileCard.module.css";
 import { cardFace, cardName, isRemoving, removeAgain, removeAgainName, tapCard } from "./picker.ts";
+import { isCreating } from "./start.ts";
 
 interface ProfileCardProps {
   readonly profile: ProfileHandle;
   readonly mark: number;
+  // False for a player that is in memory only.
+  readonly saved: boolean;
 }
 
-export function ProfileCard({ profile, mark }: ProfileCardProps) {
+export function ProfileCard({ profile, mark, saved }: ProfileCardProps) {
   const app = useApp();
   const language = useLanguage();
   const state = useNow(app.cards, () => app.cards.stateOf(profile));
   const lastLooks = useNow(app.cards, () => app.cards.looksOf(profile));
   const isBusy = useNow(app.actions, () => isRemoving(app, profile));
+  const isAdding = useNow(app.actions, () => isCreating(app));
   const face = cardFace(state, lastLooks);
   const { note } = face;
   return (
@@ -59,6 +64,18 @@ export function ProfileCard({ profile, mark }: ProfileCardProps) {
           <span className={styles.again}>
             <Picture address={signs.tryAgain.picture} />
             <span>{signs.tryAgain.name[language]}</span>
+          </span>
+        </Control>
+      )}
+      {offersSaving(saved, state) && (
+        <Control
+          name={notSavedName(face, mark, language)}
+          isBusy={isAdding}
+          onTap={() => openNotSaved(app, profile)}
+        >
+          <span className={styles.notSaved}>
+            <Picture address={signs.notSaved.picture} />
+            <span>{signs.notSaved.name[language]}</span>
           </span>
         </Control>
       )}

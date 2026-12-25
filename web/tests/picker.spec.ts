@@ -19,6 +19,7 @@ import {
 } from "./support/profiles.ts";
 import { countRows } from "./support/rows.ts";
 import { expect, type StepwiseServer, test } from "./support/server.ts";
+import { refuseLists } from "./support/storage.ts";
 import type { Recorder } from "./support/test.ts";
 
 const players = "/api/v1/players";
@@ -120,22 +121,7 @@ const answer = (looks: Looks, language: Language = "id") => ({
   json: { ...looks, language },
 });
 
-// The storage takes everything but a new list, or everything again.
-const refuseLists = (page: Page, isRefused: boolean) =>
-  page.evaluate((refused) => {
-    const kept = Reflect.get(window, "keptSetItem") ?? Storage.prototype.setItem;
-    Reflect.set(window, "keptSetItem", kept);
-    Storage.prototype.setItem = refused
-      ? function (this: Storage, key: string, value: string) {
-          if (key === "stepwise.profiles") {
-            throw new DOMException("", "QuotaExceededError");
-          }
-          kept.call(this, key, value);
-        }
-      : kept;
-  }, isRefused);
-
-// The pathway choice is not built yet: it has the signs of its profile and a way back.
+// The pathway choice, by the signs of its profile and its way back.
 async function expectOpened(page: Page, looks: Looks, mark: number, language: Language) {
   await expect(control(page, "back", language)).toBeVisible();
   await expect(cards(page)).toHaveCount(0);
@@ -704,7 +690,7 @@ test("picker: with a list of a newer version the cards open, and a confirmed rem
   await openWithList(page, list);
   await cardOf(page, notFound(1)).click();
   await control(page, "confirm").click();
-  // That screen is not built yet: it says nothing and has a way back.
+  await expect(page.getByText(translations.explanations.newer.id, { exact: true })).toBeVisible();
   await expect(removalText(page)).toHaveCount(0);
   await expect(control(page, "confirm")).toHaveCount(0);
   await control(page, "back").click();

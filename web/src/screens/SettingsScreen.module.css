@@ -1,0 +1,87 @@
+/* In the middle, below each other. The corner at the bottom on the right stays empty: there
+   the map has the control that leads here, and the second one of two quick taps on it lands
+   on this screen. */
+.settings {
+  --large-picture: 128px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(2 * var(--gap));
+  width: 100%;
+}
+
+/* As high as a notice of two lines, for the same reason as the place at the bottom: the
+   late answer can come while the settings are shown, and then nothing may move. */
+.codePlace {
+  display: grid;
+  align-items: end;
+  justify-items: center;
+  width: 100%;
+  max-width: 860px;
+  min-height: 86px;
+  /* Closer to what it is about than the others are to each other. */
+  margin-bottom: calc(-1 * var(--gap));
+}
+
+.code {
+  max-width: 100%;
+  font-size: 26px;
+}
+
+/* A wide space between the two, so that nobody who wants the one hits the other. */
+.others {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--gap) calc(6 * var(--gap));
+  max-width: 100%;
+}
+
+/* As high as the notice, so that nothing moves when that comes or goes. */
+.place {
+  display: grid;
+  align-items: start;
+  justify-items: center;
+  width: 100%;
+  max-width: 720px;
+  min-height: 132px;
+}
+
+/* It gets the focus from a control that goes away. Only somebody who moves by the keyboard
+   sees where it is. */
+.place:focus {
+  outline: none;
+}
+
+.place:focus-visible {
+  border-radius: var(--round);
+  outline: 5px solid var(--focus);
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  max-width: 100%;
+  padding: var(--gap);
+  border: var(--line) solid var(--ink);
+  border-radius: var(--round);
+  background: var(--notice);
+}
+
+/* The text gives way, not the control: a word in two lines would make the notice higher. */
+.notice > button {
+  flex: none;
+}
+
+.said {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  min-width: 0;
+}
+
+.text {
+  min-width: 0;
+}

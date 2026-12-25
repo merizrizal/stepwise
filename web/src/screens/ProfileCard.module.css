@@ -56,3 +56,14 @@
   align-items: center;
   gap: 8px;
 }
+
+/* As wide as the card, so that four of them still fit. */
+.notSaved {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 158px;
+  font-size: 16px;
+  line-height: 1.25;
+  text-align: start;
+}

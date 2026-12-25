@@ -42,7 +42,7 @@ async function expectMessage(page: Page, text: Text, picture: RegExp, language: 
 const didNotWork = [translations.errors.general, /general-error/] as const;
 const tryLater = [translations.errors.rateLimited, /later/] as const;
 
-// The pathway choice is not built yet: it has the signs of its profile and a way back.
+// The pathway choice, by the signs of its profile and its way back.
 async function expectOpened(page: Page, nickname: string, language: Language): Promise<void> {
   await expect(page.getByText(nicknameWord(nickname, language), { exact: true })).toBeVisible();
   await expect(control(page, "back", language)).toBeVisible();
@@ -422,7 +422,7 @@ test("start: after a replaced limit the message goes with the wait, and the next
   expect(countRows(server).players).toBe(1);
 });
 
-test("start: a creation that is refused before the call opens its own screen, which claims nothing, and changes nothing", async ({
+test("start: a creation that is refused before the call opens its own screen, which says why, and changes nothing", async ({
   page,
   server,
   recorder,
@@ -433,13 +433,20 @@ test("start: a creation that is refused before the call opens its own screen, wh
   }
   const four = [a, b, c, d].map((profile) => ({ profile }));
   // Four are the most, and a list of a newer version is not written without asking.
-  for (const list of [listOf(four), listOf(four.slice(0, 1), 2)]) {
+  const { full, newer } = translations.explanations;
+  for (const [list, text, controls] of [
+    [listOf(four), full, ["back"]],
+    [listOf(four.slice(0, 1), 2), newer, ["back", "reload", "goOn"]],
+  ] as const) {
     await openWithList(page, list);
     await control(page, "newPlayer").click();
-    await expect(control(page, "back")).toBeVisible();
-    await expect(page.getByRole("button")).toHaveCount(1);
+    // The text, these controls and no other.
+    await expect(page.getByText(text.id, { exact: true })).toBeVisible();
+    await expect(page.getByRole("button")).toHaveCount(controls.length);
+    for (const name of controls) {
+      await expect(control(page, name)).toBeVisible();
+    }
     await expect(message(page)).toBeEmpty();
-    await expect(page.getByRole("main")).toHaveText("");
     await control(page, "back").click();
     await expect(control(page, "newPlayer")).toHaveAttribute("aria-disabled", "false");
     expect((await storedList(page)) === list).toBe(true);

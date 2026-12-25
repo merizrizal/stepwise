@@ -1,0 +1,52 @@
+/* As high as the window, with the controls at the bottom. */
+.explanation {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap);
+  width: 100%;
+}
+
+.what {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.signs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: calc(2 * var(--gap));
+}
+
+.text {
+  max-width: 32em;
+}
+
+/* Nothing on the left or on the right reaches the middle, where the control of the
+   screen before can have been. */
+.controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: min(160px, 20vw);
+  width: 100%;
+}
+
+.left {
+  grid-column: 1;
+  justify-self: end;
+}
+
+.middle {
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+
+.right {
+  grid-column: 2;
+  justify-self: start;
+}

@@ -32,6 +32,7 @@ import {
   type PageLanguage,
   pageLanguage,
 } from "./language-saving.ts";
+import { type MapReading, mapReading } from "./map-reading.ts";
 import {
   listenerSet,
   type OtherScreen,
@@ -126,15 +127,17 @@ export interface AppState {
   readonly removing: ProfileRemoving;
   readonly messages: Messages;
   readonly place: OpenPlace;
+  // The levels of the map that is shown.
+  readonly map: MapReading;
   // Whether an action runs that concerns the screen that is shown, a wait for a lock
   // included (WR-C6, WR-C8).
   readonly waiting: Changing & { isShown(): boolean };
   // After a fault while a screen was drawn.
   showFault(): void;
-  // Begins to follow the browser: the language of the page, the readings of the cards,
-  // leaving the page and coming back. The given function must have drawn the change when
-  // it ends, because a page that is left may be kept as it looks (WR-W6). The result
-  // ends it. Listening twice changes nothing.
+  // Begins to follow the browser: the language of the page, the readings of the cards and
+  // of the map, leaving the page and coming back. The given function must have drawn the
+  // change when it ends, because a page that is left may be kept as it looks (WR-W6). The
+  // result ends it. Listening twice changes nothing.
   listen(drawNow: (change: () => void) => void): () => void;
 }
 
@@ -142,7 +145,8 @@ export interface AppState {
 // screens of a profile, and those of another child, show nothing of it. Another try for
 // a card is shown on that card.
 const waitingScreens: Readonly<Record<AppAction, readonly ScreenName[]>> = {
-  adding: ["start", "code-entry"],
+  // On the last two a player that is in memory only is stored.
+  adding: ["start", "code-entry", "newer-data", "not-saved"],
   language: ["settings"],
   "new-code": ["show-code"],
   removing: ["deletion", "card-removal"],
@@ -192,8 +196,13 @@ export function appState(browser: PageWindow, client: ApiClient): AppState {
   });
   const removing = profileRemoving({ client, list, screens, actions, cards, languages, codes });
 
-  function readCards(): void {
+  const place = openPlace(screens);
+  const map = mapReading({ client, screens, place, cards });
+
+  // Both read once for each visit of their screen, however often they are asked.
+  function readShown(): void {
     cards.readCards();
+    map.readMap();
   }
 
   function followLanguage(): void {
@@ -218,7 +227,7 @@ export function appState(browser: PageWindow, client: ApiClient): AppState {
     ...{ screens, actions, language, list, guarded, cards, languages, codes, adding, removing },
     shownList: shownList(list, [guarded, cards, actions, screens]),
     messages: messages(screens),
-    place: openPlace(screens),
+    ...{ place, map },
     waiting: {
       isShown() {
         const { screen, profile } = screens.shown();
@@ -243,12 +252,12 @@ export function appState(browser: PageWindow, client: ApiClient): AppState {
     listen(drawNow) {
       const leavePage = () => drawNow(() => codes.leavePage());
       followLanguage();
-      readCards();
+      readShown();
       // The end of an action is there because this tab can have added a profile after the
       // child had left.
       const stops = [
         language.onChange(followLanguage),
-        anyOf([guarded, screens, actions])(readCards),
+        anyOf([guarded, screens, actions])(readShown),
       ];
       browser.addEventListener("pagehide", leavePage);
       browser.addEventListener("pageshow", comeBack);

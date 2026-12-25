@@ -300,7 +300,7 @@ test("state: the language of the page is that of the device first, and then foll
 
 test("state: a running action shows the waiting sign where it is begun, and for nobody else", async () => {
   const wanted: Record<AppAction, readonly ScreenName[]> = {
-    adding: ["start", "code-entry"],
+    adding: ["start", "code-entry", "newer-data", "not-saved"],
     language: ["settings"],
     "new-code": ["show-code"],
     removing: ["card-removal", "deletion"],

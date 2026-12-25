@@ -6,7 +6,13 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import "../properties.css";
 import { signs } from "../art/index.ts";
+import { ExplanationScreen } from "../screens/ExplanationScreen.tsx";
+import { LevelPlaceholderScreen } from "../screens/LevelPlaceholderScreen.tsx";
+import { MapScreen } from "../screens/MapScreen.tsx";
+import { PathwayScreen } from "../screens/PathwayScreen.tsx";
 import { RemoveCardScreen } from "../screens/RemoveCardScreen.tsx";
+import { SettingsScreen } from "../screens/SettingsScreen.tsx";
+import { CodeScreen, ShowCodeScreen } from "../screens/ShowCodeScreen.tsx";
 import { StartScreen } from "../screens/StartScreen.tsx";
 import { translations } from "../translations.ts";
 import { AppContext, Picture, useLanguage, useNow } from "./controls.tsx";
@@ -26,6 +32,17 @@ export type ScreenContent = {
 const ownContent: ScreenContent = {
   start: StartScreen,
   "card-removal": RemoveCardScreen,
+  "full-browser": ExplanationScreen,
+  "no-storage": ExplanationScreen,
+  "newer-data": ExplanationScreen,
+  "damaged-data": ExplanationScreen,
+  "not-saved": ExplanationScreen,
+  pathway: PathwayScreen,
+  map: MapScreen,
+  level: LevelPlaceholderScreen,
+  settings: SettingsScreen,
+  "show-code": ShowCodeScreen,
+  code: CodeScreen,
   "general-error": GeneralError,
 };
 

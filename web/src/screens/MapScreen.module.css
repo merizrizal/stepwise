@@ -1,0 +1,87 @@
+/* The levels stand above the part of the window in which the choice of the pathway was, so
+   the second one of two quick taps there opens no level. They are measured from the bottom:
+   a message above them moves nothing, and a second tap hits the same level again. */
+.map {
+  --row: 150px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--gap);
+  width: 100%;
+}
+
+/* Two rows at least, so that what is below stays at its place. */
+.place {
+  display: grid;
+  align-items: center;
+  min-height: calc(2 * var(--row) + var(--gap));
+}
+
+.news {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.waiting {
+  transform: scale(2);
+}
+
+/* As many beside each other as there is room for, eight at most. A row that is not full
+   begins on the left. */
+.levels {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, 136px);
+  grid-auto-rows: var(--row);
+  justify-content: center;
+  gap: var(--gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.level {
+  display: grid;
+}
+
+.face {
+  --picture: 72px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.number {
+  font-size: 34px;
+  line-height: 1.2;
+}
+
+/* Beside the number, where neither the picture nor two digits reach. */
+.star {
+  --picture: 40px;
+  position: absolute;
+  right: 3px;
+  bottom: 16px;
+}
+
+/* As high as the place of the choice. */
+.below {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  height: calc(236px + max(0px, calc((100vh - 800px) / 3)));
+}
+
+.below > button {
+  grid-column: 2;
+}
+
+/* In the corner, beside that place. */
+.settings {
+  grid-column: 3;
+  align-self: end;
+  justify-self: end;
+}

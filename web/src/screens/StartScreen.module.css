@@ -18,6 +18,17 @@
   list-style: none;
 }
 
+/* In one line and with the colour of a message. */
+.notice {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  margin: -8px;
+  padding: 8px 16px;
+  border-radius: 13px;
+  background: var(--notice);
+}
+
 .first,
 .more {
   display: flex;

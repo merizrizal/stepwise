@@ -1,0 +1,51 @@
+/* Side by side in the lower part of the window, and at the bottom of one that is not high.
+   There the start screen has neither its cards nor Play, so the second one of two quick taps
+   on those does not choose. */
+.choices {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: center;
+  gap: calc(4 * var(--gap));
+  max-width: 100%;
+  padding-bottom: max(0px, calc((100vh - 800px) / 3));
+}
+
+.choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 220px;
+  max-width: 100%;
+}
+
+.word {
+  font-size: 26px;
+  line-height: 1.2;
+}
+
+/* The ring with the tick of the language switch. Drawn with lines, so that it is there
+   without colours as well. */
+.mark {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: var(--line) solid var(--ink);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.tick {
+  width: 13px;
+  height: 23px;
+  margin-top: -6px;
+  border: solid var(--ink);
+  border-width: 0 6px 6px 0;
+  transform: rotate(45deg);
+}

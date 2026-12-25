@@ -8,6 +8,17 @@ export type Text = Record<Language, string>;
 
 export type ErrorText = "general" | "recoveryFailed" | "rateLimited" | "recoveryBlocked";
 
+export type ExplanationText =
+  "full" | "noStorage" | "newer" | "newerAndNotSaved" | "damaged" | "notSaved" | "notSavedForNewer";
+
+// On the level map.
+export type MapText = "locked";
+
+export type SettingsText = "languageNotSaved";
+
+// Around a new recovery code.
+export type CodeText = "warning" | "lost" | "notShown";
+
 export type CardText = "notReadable" | "notRemoved" | "removeUnknown" | "removeDeleted";
 
 export type PictureName =
@@ -60,6 +71,10 @@ type Translations = {
   languages: Record<Language, Text>;
   errors: Record<ErrorText, Text>;
   cards: Record<CardText, Text>;
+  explanations: Record<ExplanationText, Text>;
+  map: Record<MapText, Text>;
+  settings: Record<SettingsText, Text>;
+  codes: Record<CodeText, Text>;
   pictures: Record<PictureName, Text>;
 };
 
@@ -167,6 +182,72 @@ export const translations: Translations = {
     removeDeleted: {
       id: "Pemain ini sudah dihapus, tetapi kartunya masih di sini. Kalau kartunya disingkirkan, kartu ini tidak bisa kembali. Singkirkan kartunya?",
       en: "This player is deleted, but the card is still here. If you take the card away, it cannot come back. Take the card away?",
+    },
+  },
+  // Why nothing was sent or saved, and what helps. None of them promises that something
+  // will work (WR-F2, WR-K3 to WR-K5).
+  explanations: {
+    full: {
+      id: "Semua tempat sudah terisi. Untuk menambah pemain, hapus dulu satu pemain: pilih pemainnya, lalu buka Pengaturan.",
+      en: "All places are taken. To add a player, delete one first: pick that player, then open Settings.",
+    },
+    noStorage: {
+      id: "Pemain tidak bisa diingat di sini, jadi belum ada pemain yang ditambahkan. Minta tolong orang dewasa, ya.",
+      en: "Players cannot be remembered here, so no player was added. Please ask a grown-up for help.",
+    },
+    newer: {
+      id: "Stepwise sudah diperbarui. Buka lagi halaman ini dulu, ya. Kamu juga bisa melanjutkan di sini.",
+      en: "Stepwise has been updated. Please open this page again first. You can also go on here.",
+    },
+    newerAndNotSaved: {
+      id: "Stepwise sudah diperbarui, dan ada pemain yang belum tersimpan. Lanjutkan di sini untuk menyimpannya.",
+      en: "Stepwise has been updated, and a player is not saved yet. Go on here to save it.",
+    },
+    damaged: {
+      id: "Ada pemain yang tidak terbaca, jadi mungkin tidak muncul di sini. Pemain yang muncul tetap bisa main. Minta tolong orang dewasa, ya.",
+      en: "Some players cannot be read, so they may be missing here. The players that you see can still play. Please ask a grown-up for help.",
+    },
+    notSaved: {
+      id: "Pemain ini belum tersimpan. Kamu tetap bisa main, tetapi pemain ini hilang kalau halaman ini ditutup. Coba simpan lagi, ya.",
+      en: "This player is not saved yet. You can still play, but the player is gone when this page is closed. Please try to save it again.",
+    },
+    notSavedForNewer: {
+      id: "Pemain ini belum tersimpan, karena Stepwise sudah diperbarui. Pemain ini hilang kalau halaman ini ditutup. Lanjutkan untuk menyimpannya.",
+      en: "This player is not saved yet, because Stepwise has been updated. The player is gone when this page is closed. Go on to save it.",
+    },
+  },
+  // The answer to a tap on a locked level. It promises nothing and tells no rule, because
+  // only the server knows what opens a level (WR-M6, INV-1).
+  map: {
+    locked: {
+      id: "Level ini masih terkunci. Mainkan dulu level yang terbuka, ya.",
+      en: "This level is still locked. Play an open level first.",
+    },
+  },
+  // In the settings of a player. The language stays on the screen, and only that is not
+  // saved with the player. The text says "language", so that the player does not seem to be
+  // lost (WR-L6).
+  settings: {
+    languageNotSaved: {
+      id: "Pilihan bahasa belum tersimpan. Kamu bisa mencoba lagi.",
+      en: "The language is not saved yet. You can try again.",
+    },
+  },
+  // Before and after a new code. The old one ends when the server makes the new one, not when
+  // that is shown. So after a lost answer nothing here says that no code was made, only what
+  // is known (WR-T2, WR-T4). They speak of codes alone, so that no player seems to be lost.
+  codes: {
+    warning: {
+      id: "Kalau kode baru dibuat, kode lama tidak berlaku lagi. Buat kode baru?",
+      en: "When a new code is made, the old code stops working. Make a new code?",
+    },
+    lost: {
+      id: "Kode tidak bisa ditampilkan. Kode lama mungkin tidak berlaku lagi. Kamu bisa membuat kode baru.",
+      en: "No code can be shown. The old code may no longer work. You can make a new one.",
+    },
+    notShown: {
+      id: "Kode baru sudah dibuat, tetapi tidak sempat ditampilkan. Kode lama tidak berlaku lagi. Kamu bisa membuat kode lain.",
+      en: "A new code was made, but it was not shown. The old code no longer works. You can make another one.",
     },
   },
   // What a screen reader says for a picture. A picture of an action has its name, and

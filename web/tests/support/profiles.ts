@@ -11,6 +11,8 @@ export interface MadeProfile {
   readonly language: Language;
   // A function, so that printing a profile, also by a failed test, does not show its ID.
   id(): string;
+  // The recovery code of the creation, which the app drops. A function for the same reason.
+  code(): string;
 }
 
 // One creation for each language, in this order. They count for the limit of the server.
@@ -27,11 +29,12 @@ export async function makeProfiles(
     });
     // The error of a body that is no JSON would show the beginning of it.
     const body = await answer.json().catch(() => undefined);
-    const { player_id: id, nickname, avatar } = body ?? {};
-    if (answer.status !== 201 || typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) {
+    const { player_id: id, recovery_code: code, nickname, avatar } = body ?? {};
+    const isWhole = typeof id === "string" && /^[0-9a-f]{32}$/.test(id) && typeof code === "string";
+    if (answer.status !== 201 || !isWhole) {
       throw new Error(`No new profile: ${answer.status}`);
     }
-    made.push({ nickname, avatar, language, id: () => id });
+    made.push({ nickname, avatar, language, id: () => id, code: () => code });
   }
   return made;
 }

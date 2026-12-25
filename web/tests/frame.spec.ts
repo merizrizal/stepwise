@@ -361,8 +361,10 @@ for (const { name, width, height } of sizes) {
         measured += await page.getByRole("button").count();
       }
     }
-    // One or two ways on 15 screens, and the made-up controls.
-    expect(measured).toBe(2 * (15 + 3 + 2));
+    // One or two ways on 15 screens, the two controls for a newer list, the two pathways, the
+    // settings on the map, which has no pathway here and so no level, the three actions and the
+    // two languages of the settings, and the made-up ones.
+    expect(measured).toBe(2 * (15 + 3 + 2 + 2 + 1 + 3 + 2 + 2));
   });
 }
 
@@ -371,7 +373,14 @@ test("frame: every control has one name, from the translation file, in both lang
 }) => {
   await start(page, 1);
   for (const language of languages) {
-    const known = new Set(Object.values(pictureNames).map((text) => text[language]));
+    const { explorer, builder } = translations.pathways;
+    const ownNames = Object.values(translations.languages).map((text) => text[language]);
+    const known = new Set([
+      ...ownNames,
+      ...Object.values(pictureNames).map((text) => text[language]),
+      `${explorer[language]}, 6–9`,
+      `${builder[language]}, 9–12`,
+    ]);
     await page.evaluate((one) => window.bench.app.language.show(one), language);
     for (const screen of screenNames) {
       await open(page, screen, 0);
@@ -379,7 +388,13 @@ test("frame: every control has one name, from the translation file, in both lang
         const name = (await button.getAttribute("aria-label")) ?? "";
         expect(known, `${screen}: ${name}`).toContain(name);
         await expect(button).toHaveAccessibleName(name);
-        await expect(button.locator("img").first()).toHaveAttribute("alt", "");
+        if (ownNames.includes(name)) {
+          // A language is marked by its own name, and its picture stands beside both (WR-L8).
+          await expect(button.locator("img")).toHaveCount(0);
+          await expect(button).toHaveText(name);
+        } else {
+          await expect(button.locator("img").first()).toHaveAttribute("alt", "");
+        }
       }
     }
   }
