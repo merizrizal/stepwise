@@ -59,11 +59,11 @@
   line-height: 1.2;
 }
 
-/* Beside the number, where neither the picture nor two digits reach. */
+/* Beside the number, where neither the picture nor two digits reach, also in a wide font. */
 .star {
   --picture: 40px;
   position: absolute;
-  right: 3px;
+  right: 0;
   bottom: 16px;
 }
 
