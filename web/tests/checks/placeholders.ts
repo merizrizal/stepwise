@@ -90,6 +90,8 @@ export const placeholderWords: readonly Placeholder[] = [
   { subject: "avatars", waitsFor: draftWords },
   { subject: "pathways", waitsFor: draftWords },
   { subject: "neutral", waitsFor: draftWords },
+  { subject: "languages", waitsFor: draftWords },
   { subject: "errors", waitsFor: draftWords },
+  { subject: "cards", waitsFor: draftWords },
   { subject: "pictures", waitsFor: draftWords },
 ];

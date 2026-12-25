@@ -8,6 +8,8 @@ export type Text = Record<Language, string>;
 
 export type ErrorText = "general" | "recoveryFailed" | "rateLimited" | "recoveryBlocked";
 
+export type CardText = "notReadable" | "notRemoved" | "removeUnknown" | "removeDeleted";
+
 export type PictureName =
   | "play"
   | "newPlayer"
@@ -55,7 +57,9 @@ type Translations = {
   avatars: Record<AvatarKey, Text>;
   pathways: Record<Pathway, Text>;
   neutral: Record<"nickname" | "avatar", Text>;
+  languages: Record<Language, Text>;
   errors: Record<ErrorText, Text>;
+  cards: Record<CardText, Text>;
   pictures: Record<PictureName, Text>;
 };
 
@@ -121,6 +125,12 @@ export const translations: Translations = {
     nickname: { id: "Pemain", en: "Player" },
     avatar: { id: "Gambar", en: "Picture" },
   },
+  // Each language by its own name, so that whoever speaks it finds it. The words are the
+  // same in both languages on purpose (WR-L8).
+  languages: {
+    id: { id: "Bahasa Indonesia", en: "Bahasa Indonesia" },
+    en: { id: "English", en: "English" },
+  },
   // After a call that did not work. None gives a reason, and none says that a
   // code is wrong or can still be used when that is not known (WR-R8, WR-R9).
   errors: {
@@ -139,6 +149,24 @@ export const translations: Translations = {
     recoveryBlocked: {
       id: "Kode belum bisa diperiksa sekarang. Coba lagi nanti, ya.",
       en: "Codes cannot be checked right now. Please try again later.",
+    },
+  },
+  // On the card of a player, and in the question before a card is taken away. They speak
+  // of the card, because that is all that goes, and none of them sounds like a lock
+  // (WR-P5, WR-P7, D-24).
+  cards: {
+    notReadable: { id: "Belum bisa ditampilkan", en: "Cannot be shown right now" },
+    notRemoved: {
+      id: "Pemain sudah dihapus, tetapi kartunya masih di sini",
+      en: "The player is deleted, but the card is still here",
+    },
+    removeUnknown: {
+      id: "Pemain ini tidak ditemukan. Kalau kartunya disingkirkan, kartu ini tidak bisa kembali. Singkirkan kartunya?",
+      en: "This player cannot be found. If you take the card away, it cannot come back. Take the card away?",
+    },
+    removeDeleted: {
+      id: "Pemain ini sudah dihapus, tetapi kartunya masih di sini. Kalau kartunya disingkirkan, kartu ini tidak bisa kembali. Singkirkan kartunya?",
+      en: "This player is deleted, but the card is still here. If you take the card away, it cannot come back. Take the card away?",
     },
   },
   // What a screen reader says for a picture. A picture of an action has its name, and

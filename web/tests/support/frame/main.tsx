@@ -1,5 +1,5 @@
-// The real app and frame with a few made-up screens, because the app itself has none yet.
-// A browser test builds this page into a temporary directory.
+// The real app and frame with a few made-up screens, some in place of real ones. A browser
+// test builds this page into a temporary directory.
 
 import { showApp } from "../../../src/app/App.tsx";
 import { SignControl, useApp, useNow } from "../../../src/app/controls.tsx";

@@ -1,6 +1,7 @@
 // The base of every browser test. It serves the build under the content policy,
 // and it fails a test on a policy violation, an uncaught error or a request to
-// another origin, without being named in the test.
+// another origin, without being named in the test. No Stepwise server runs here:
+// a test that needs one takes its base from server.ts.
 
 import { fileURLToPath } from "node:url";
 import { type BrowserContext, test as base, expect } from "@playwright/test";
@@ -11,8 +12,13 @@ export { expect };
 const buildDirectory = fileURLToPath(new URL("../../dist", import.meta.url));
 
 export interface Recorder {
-  // A request for /favicon.ico is not among them: Playwright hides it.
-  requests: { method: string; url: string }[];
+  // A request for /favicon.ico is not among them: Playwright hides it. The headers
+  // are left out, because one of them holds the ID of a profile. A body can hold a
+  // recovery code, so a test with a real one never prints it.
+  requests: { method: string; url: string; body: string | undefined }[];
+  // The bodies of the requests with this method and path, in the order of sending.
+  // An empty text stands for no body.
+  sent(method: string, path: string): string[];
   consoleLines: string[];
   errors: string[];
   violations: { directive: string; blocked: string }[];
@@ -29,7 +35,8 @@ export async function record(context: BrowserContext, origin: string): Promise<R
   const violations: Recorder["violations"] = [];
 
   context.on("request", (request) => {
-    requests.push({ method: request.method(), url: request.url() });
+    const body = request.postData() ?? undefined;
+    requests.push({ method: request.method(), url: request.url(), body });
   });
   context.on("console", (line) => {
     consoleLines.push(`${line.type()}: ${line.text()}`);
@@ -60,6 +67,10 @@ export async function record(context: BrowserContext, origin: string): Promise<R
     consoleLines,
     errors,
     violations,
+    sent: (method, path) =>
+      requests
+        .filter((one) => one.method === method && new URL(one.url).pathname === path)
+        .map(({ body }) => body ?? ""),
     async findings() {
       // A page reports in turn. After an answer to a task that was started now,
       // everything that happened before has arrived here.
@@ -77,7 +88,12 @@ export async function record(context: BrowserContext, origin: string): Promise<R
   };
 }
 
-interface TestFixtures {
+interface OriginFixtures {
+  // Where the pages of a test come from.
+  origin: string;
+}
+
+interface PageFixtures {
   recorder: Recorder;
 }
 
@@ -86,7 +102,8 @@ interface WorkerFixtures {
   preview: Preview;
 }
 
-export const test = base.extend<TestFixtures, WorkerFixtures>({
+// For a test that opens no page. It starts no browser.
+export const testWithoutPage = base.extend<OriginFixtures, WorkerFixtures>({
   servedDirectory: [buildDirectory, { option: true, scope: "worker" }],
   preview: [
     async ({ servedDirectory }, use) => {
@@ -96,12 +113,18 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     },
     { scope: "worker" },
   ],
-  baseURL: async ({ preview }, use) => {
+  origin: async ({ preview }, use) => {
     await use(preview.origin);
   },
+});
+
+export const test = testWithoutPage.extend<PageFixtures>({
+  baseURL: async ({ origin }, use) => {
+    await use(origin);
+  },
   recorder: [
-    async ({ context, preview }, use) => {
-      const recorder = await record(context, preview.origin);
+    async ({ context, origin }, use) => {
+      const recorder = await record(context, origin);
       await use(recorder);
       expect(await recorder.findings(), "what no page may do").toEqual([]);
     },

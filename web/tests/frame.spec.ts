@@ -1,8 +1,9 @@
 // The frame of every screen in Chrome, under the content policy: ways back, focus, the
 // language of the page, the waiting sign, messages, sizes and a fault while drawing.
 //
-// The app has no real screen yet. So most tests open a page with the real app and frame
-// and a few made-up screens (support/frame). The first tests open the build itself.
+// Most tests open a page with the real app and frame and a few made-up screens
+// (support/frame), so that they do not depend on what a real screen holds. The first
+// tests open the build itself.
 //
 // Not proven here: a real return from the browser's page cache, other browsers, and that
 // a child understands the pictures.
@@ -176,13 +177,19 @@ const layoutFaults = (page: Page) =>
   });
 
 base(
-  "frame: the build shows a picture that claims nothing, without a control",
+  "frame: the build shows the start screen, and nothing is created, stored or asked for",
   async ({ page, recorder }) => {
     await page.goto("/");
-    await expect(page.getByRole("main").getByRole("img", { name: "Gambar" })).toBeVisible();
+    await expect(control(page, "play")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "id");
-    await expect(page.getByRole("button")).toHaveCount(0);
-    await expect(page.getByRole("main")).toHaveText("");
+    // The controls of the start screen and no other word, message or way out.
+    await expect(page.getByRole("button")).toHaveText([
+      "Main",
+      "Masukkan kode",
+      "Bahasa Indonesia",
+      "English",
+    ]);
+    await expect(page.getByRole("main")).toHaveText("MainMasukkan kodeBahasa IndonesiaEnglish");
     // Nobody has moved here, so nothing takes the focus.
     expect(await hasFocus(page.locator("body"))).toBe(true);
     expect(await layoutFaults(page)).toEqual([]);
@@ -196,7 +203,7 @@ base(
 base("frame: the build begins in the language of the device", async ({ page }) => {
   await store(page, { "stepwise.language": "en" });
   await page.goto("/");
-  await expect(page.getByRole("img", { name: "Picture" })).toBeVisible();
+  await expect(control(page, "play", "en")).toHaveText("Play");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
 });
 

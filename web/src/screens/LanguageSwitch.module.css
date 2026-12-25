@@ -1,0 +1,39 @@
+.languages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap);
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* An empty ring, and the tick in the ring of the current language. Drawn with lines, so
+   that it is there without colours as well. */
+.place {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: var(--line) solid var(--ink);
+  border-radius: 50%;
+}
+
+.tick {
+  width: 8px;
+  height: 14px;
+  margin-top: -3px;
+  border: solid var(--ink);
+  border-width: 0 4px 4px 0;
+  transform: rotate(45deg);
+}

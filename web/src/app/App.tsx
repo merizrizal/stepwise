@@ -6,6 +6,8 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import "../properties.css";
 import { signs } from "../art/index.ts";
+import { RemoveCardScreen } from "../screens/RemoveCardScreen.tsx";
+import { StartScreen } from "../screens/StartScreen.tsx";
 import { translations } from "../translations.ts";
 import { AppContext, Picture, useLanguage, useNow } from "./controls.tsx";
 import { Frame } from "./Frame.tsx";
@@ -22,6 +24,8 @@ export type ScreenContent = {
 
 // A screen that is missing here is not built yet.
 const ownContent: ScreenContent = {
+  start: StartScreen,
+  "card-removal": RemoveCardScreen,
   "general-error": GeneralError,
 };
 

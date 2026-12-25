@@ -5,6 +5,8 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "tests",
   testMatch: "**/*.spec.ts",
+  // Once for each run, before the workers start and outside the time limit of a test.
+  globalSetup: "./tests/support/build-commands.ts",
   outputDir: "test-results",
   // Tests of one file run side by side too, so none can rely on another.
   fullyParallel: true,

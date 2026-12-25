@@ -1,0 +1,29 @@
+/* As high as the window. The confirming control is at the bottom, where no card stands on
+   the start screen: the second one of two quick taps on a card must not confirm. */
+.question {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap);
+  max-width: 100%;
+}
+
+.what {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.signs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: calc(2 * var(--gap));
+}
+
+.text {
+  max-width: 32em;
+}

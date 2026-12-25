@@ -57,17 +57,31 @@ interface ControlProps {
   // While its action runs, a tap does nothing (WR-C6). It keeps the focus, which a
   // disabled button would lose.
   readonly isBusy?: boolean;
+  // For one of several choices: whether it is the current one. The control shows it by a
+  // thicker line, and what is inside it by another shape (WR-A4).
+  readonly isChosen?: boolean;
+  // The language of the name, where it is not that of the page.
+  readonly language?: Language;
   readonly children: ReactNode;
 }
 
 // The one button of the app.
-export function Control({ name, onTap, isBusy = false, children }: ControlProps) {
+export function Control({
+  name,
+  onTap,
+  isBusy = false,
+  isChosen,
+  language,
+  children,
+}: ControlProps) {
   return (
     <button
       type={plainButton}
       className={styles.control}
       aria-label={name}
       aria-disabled={isBusy}
+      aria-pressed={isChosen}
+      lang={language}
       onClick={() => {
         if (!isBusy) {
           onTap();

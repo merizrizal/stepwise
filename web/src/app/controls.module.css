@@ -29,6 +29,11 @@
   outline-offset: 3px;
 }
 
+/* The current one of several choices. */
+.control[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 var(--line) var(--ink);
+}
+
 /* While the action runs: another line and the hourglass, not only another colour. */
 .control[aria-disabled="true"] {
   border-style: dashed;
