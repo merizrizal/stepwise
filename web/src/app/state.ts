@@ -25,6 +25,7 @@ import {
 import type { Text } from "../translations.ts";
 import { type AddingAction, type ProfileAdding, profileAdding } from "./adding.ts";
 import { type Looks, type ProfileCards, profileCards } from "./cards.ts";
+import { type CodeInput, codeInput } from "./code-input.ts";
 import {
   type LanguageAction,
   type LanguageSaving,
@@ -123,6 +124,8 @@ export interface AppState {
   readonly cards: ProfileCards;
   readonly languages: LanguageSaving;
   readonly codes: RecoveryCodes;
+  // The characters that are entered on code entry.
+  readonly input: CodeInput;
   readonly adding: ProfileAdding;
   readonly removing: ProfileRemoving;
   readonly messages: Messages;
@@ -183,6 +186,7 @@ export function appState(browser: PageWindow, client: ApiClient): AppState {
     cards,
   });
   const codes = recoveryCodes({ client, screens, actions, cards });
+  const input = codeInput(screens);
   const adding = profileAdding({
     client,
     list,
@@ -224,7 +228,8 @@ export function appState(browser: PageWindow, client: ApiClient): AppState {
   }
 
   return {
-    ...{ screens, actions, language, list, guarded, cards, languages, codes, adding, removing },
+    ...{ screens, actions, language, list, guarded, cards, languages },
+    ...{ codes, input, adding, removing },
     shownList: shownList(list, [guarded, cards, actions, screens]),
     messages: messages(screens),
     ...{ place, map },
@@ -250,7 +255,12 @@ export function appState(browser: PageWindow, client: ApiClient): AppState {
     },
 
     listen(drawNow) {
-      const leavePage = () => drawNow(() => codes.leavePage());
+      // No code stays on a page that is left, neither a shown one nor an entered one.
+      const leavePage = () =>
+        drawNow(() => {
+          codes.leavePage();
+          input.leavePage();
+        });
       followLanguage();
       readShown();
       // The end of an action is there because this tab can have added a profile after the

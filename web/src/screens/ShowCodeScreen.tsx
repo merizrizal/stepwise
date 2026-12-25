@@ -2,6 +2,7 @@
 // left (WR-T2, WR-T3). The frame shows whose code it is, and its way back leads to the
 // settings and sends nothing.
 
+import { notTranslated } from "../app/code-input.ts";
 import { Picture, SignControl, useApp, useLanguage, useNow } from "../app/controls.tsx";
 import { type Sign, signs } from "../art/index.ts";
 import { isMakingCode, makeCode, placesOf, warning } from "./new-code.ts";
@@ -37,7 +38,7 @@ export function ShowCodeScreen({ visit }: { readonly visit: SettingsVisit }) {
 }
 
 // The code stands in the text of this screen and nowhere else: in no attribute, no name and
-// no key. Nothing here copies it.
+// no key. Nothing here copies it, and a translation service is asked to leave it as it is.
 export function CodeScreen() {
   const { codes } = useApp();
   const language = useLanguage();
@@ -47,7 +48,7 @@ export function CodeScreen() {
   }
   return (
     <div className={styles.shown}>
-      <ol className={styles.code}>
+      <ol className={styles.code} translate={notTranslated}>
         {placesOf(code).map(({ place, character }) => (
           <li key={place} className={styles.character}>
             {character}

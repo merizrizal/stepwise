@@ -38,7 +38,10 @@ export function openShowCode(app: TapApp, visit: SettingsVisit): void {
 }
 
 // The profile stays open, so the way back leads here.
-export function openCodeEntryFrom(app: TapApp, visit: SettingsVisit): void {
+export function openCodeEntryFrom(
+  app: TapApp & Pick<AppState, "list">,
+  visit: SettingsVisit,
+): void {
   if (isShown(app, visit)) {
     openCodeEntry(app);
   }

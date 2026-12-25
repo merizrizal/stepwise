@@ -436,6 +436,31 @@ test("state: leaving the page drops a shown code and draws that before it ends",
   assert.equal(one.fake.calls.length, calls);
 });
 
+test("state: leaving the page drops the entered characters and draws that before it ends", () => {
+  const one = open();
+  const drawn: [before: string, after: string][] = [];
+  one.app.listen((change) => {
+    const before = one.app.input.characters();
+    change();
+    drawn.push([before, one.app.input.characters()]);
+  });
+  one.app.screens.open("code-entry");
+  for (const character of "ABC") {
+    one.app.input.press(character);
+  }
+  const visit = one.app.screens.shown();
+  one.page.tell("pagehide", { persisted: true });
+  assert.deepEqual(drawn, [["ABC", ""]]);
+  assert.equal(one.app.screens.shown(), visit);
+  // A return begins another visit of code entry, with empty places.
+  one.page.tell("pageshow", { persisted: true });
+  assert.equal(place(one), "code-entry");
+  assert.notEqual(one.app.screens.shown(), visit);
+  assert.equal(one.app.input.characters(), "");
+  // The cards are read, and nothing else is asked of the server.
+  assert.deepEqual([...new Set(one.fake.names())], ["readProfile"]);
+});
+
 test("state: a page that comes back out of the cache reads again and sends nothing that changes", async () => {
   const one = open();
   one.app.listen(drawAtOnce);

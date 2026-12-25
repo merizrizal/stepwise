@@ -6,6 +6,8 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import "../properties.css";
 import { signs } from "../art/index.ts";
+import { CodeEntryScreen } from "../screens/CodeEntryScreen.tsx";
+import { DeleteScreen } from "../screens/DeleteScreen.tsx";
 import { ExplanationScreen } from "../screens/ExplanationScreen.tsx";
 import { LevelPlaceholderScreen } from "../screens/LevelPlaceholderScreen.tsx";
 import { MapScreen } from "../screens/MapScreen.tsx";
@@ -43,6 +45,8 @@ const ownContent: ScreenContent = {
   settings: SettingsScreen,
   "show-code": ShowCodeScreen,
   code: CodeScreen,
+  deletion: DeleteScreen,
+  "code-entry": CodeEntryScreen,
   "general-error": GeneralError,
 };
 

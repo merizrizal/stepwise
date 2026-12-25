@@ -70,6 +70,11 @@
   height: var(--large-picture);
 }
 
+/* Nothing to do yet: with the dashed line, the picture is pale. */
+.off > .picture {
+  opacity: 0.35;
+}
+
 .profile {
   display: flex;
   flex-wrap: wrap;

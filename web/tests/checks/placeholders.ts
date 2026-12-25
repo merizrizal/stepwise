@@ -1,15 +1,15 @@
-// Every picture and word that is a placeholder or waits for approval. A test
-// prints this list and finds a picture or a group of texts that is not named.
-// Nothing in src/ imports it.
+// Every picture and every group of texts of the app. Each one waits for the owner's
+// approval, and none of them is approved. A test prints this list and finds a picture
+// or a group of texts that is not named. Nothing in src/ imports it.
 
-export interface Placeholder {
+export interface Waiting {
   // A file below web/, or a group of translations.ts.
   subject: string;
   waitsFor: string;
 }
 
 // Below src/art/, without the ending. Each file is named, so that a new one is seen.
-const drafts = [
+const drawings = [
   "avatars/dolphin",
   "avatars/elephant",
   "avatars/fox",
@@ -77,25 +77,26 @@ const drafts = [
   "pictures/write-down",
 ];
 
-export const placeholderPictures: readonly Placeholder[] = drafts.map((name) => ({
+export const waitingPictures: readonly Waiting[] = drawings.map((name) => ({
   subject: `src/art/${name}.svg`,
-  waitsFor: "the final drawing and the owner's approval",
+  waitsFor: "the owner's approval",
 }));
 
-const draftWords = "the owner's approval and a check of the Indonesian words";
+const wordsWaitFor = "the owner's approval and a check of the Indonesian words";
 
 // A group stands for all of its texts, also for one that is added later.
-export const placeholderWords: readonly Placeholder[] = [
-  { subject: "nicknames", waitsFor: draftWords },
-  { subject: "avatars", waitsFor: draftWords },
-  { subject: "pathways", waitsFor: draftWords },
-  { subject: "neutral", waitsFor: draftWords },
-  { subject: "languages", waitsFor: draftWords },
-  { subject: "errors", waitsFor: draftWords },
-  { subject: "cards", waitsFor: draftWords },
-  { subject: "explanations", waitsFor: draftWords },
-  { subject: "map", waitsFor: draftWords },
-  { subject: "settings", waitsFor: draftWords },
-  { subject: "codes", waitsFor: draftWords },
-  { subject: "pictures", waitsFor: draftWords },
+export const waitingWords: readonly Waiting[] = [
+  { subject: "nicknames", waitsFor: wordsWaitFor },
+  { subject: "avatars", waitsFor: wordsWaitFor },
+  { subject: "pathways", waitsFor: wordsWaitFor },
+  { subject: "neutral", waitsFor: wordsWaitFor },
+  { subject: "languages", waitsFor: wordsWaitFor },
+  { subject: "errors", waitsFor: wordsWaitFor },
+  { subject: "cards", waitsFor: wordsWaitFor },
+  { subject: "deletion", waitsFor: wordsWaitFor },
+  { subject: "explanations", waitsFor: wordsWaitFor },
+  { subject: "map", waitsFor: wordsWaitFor },
+  { subject: "settings", waitsFor: wordsWaitFor },
+  { subject: "codes", waitsFor: wordsWaitFor },
+  { subject: "pictures", waitsFor: wordsWaitFor },
 ];

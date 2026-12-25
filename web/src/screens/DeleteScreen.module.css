@@ -1,0 +1,41 @@
+/* As high and as wide as the window, with the confirming control at the bottom on the right.
+   The second one of two quick taps on it lands on the screen that follows: the start screen,
+   whose cards and language switch stand in the middle and can reach far down, or the
+   explanation of a newer list, whose controls stand beside the middle. None of them is in
+   that corner, and the settings have no "delete" there. */
+.question {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap);
+  width: 100%;
+}
+
+.what {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.signs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: calc(2 * var(--gap));
+}
+
+.text {
+  max-width: 32em;
+}
+
+.confirm {
+  align-self: flex-end;
+}
+
+/* Wide enough that the small hourglass of a busy control does not cover its word. */
+.confirm > button {
+  min-width: 112px;
+}

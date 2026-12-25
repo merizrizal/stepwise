@@ -85,8 +85,18 @@ export function isCreating({ actions }: Pick<AppState, "actions">): boolean {
   return actions.isRunning("adding", "new-profile");
 }
 
-export function openCodeEntry({ screens }: Pick<AppState, "screens">): void {
-  screens.open("code-entry");
+// The number of players that a browser holds (FR-02, D-24). The adding of a player refuses
+// by the same number before it calls, and the test of code entry compares the two.
+const mostProfiles = 4;
+
+// The tap on "enter code", here and in the settings. With a full browser it explains that
+// instead, so that nobody enters a code for nothing (WR-F1). The list is read at the tap,
+// and again at "send", which is the check that counts (WR-R4).
+export function openCodeEntry({
+  list,
+  screens,
+}: Pick<AppState, "screens"> & { readonly list: Pick<AppState["list"], "read"> }): void {
+  screens.open(list.read().profiles.length < mostProfiles ? "code-entry" : "full-browser");
 }
 
 // The control that creates a player, for a browser with and without players.

@@ -173,14 +173,19 @@ test("adding: a creation takes its steps in order, and the lock is given back be
   const app = openApp({ ids: [idA] });
   const running = tap(app, "creation");
   await nextTurn();
-  assert.deepEqual(app.steps, ["read the list +add", "write +add +write", "createProfile +add"]);
+  assert.deepEqual(app.steps, [
+    "read the list +add",
+    "write +add +write",
+    "read the list +add",
+    "createProfile +add",
+  ]);
   // Nothing is stored before the answer.
   assert.equal(content(app), listOf([idA]));
   app.fake.answer("createProfile", returned(idB));
   const end = await running;
   assertAdded(end, "stored", idB);
   assert.equal(end.here, false);
-  assert.deepEqual(app.steps.slice(3), ["add +add", "write +add +write", "open"]);
+  assert.deepEqual(app.steps.slice(4), ["add +add", "write +add +write", "open"]);
   assert.deepEqual(app.storage.written, [testKey, listKey]);
   assert.equal(content(app), listOf([idA, idB]));
   assert.equal(app.screens.shown().profile, handleOfId(idB));
@@ -194,11 +199,16 @@ test("adding: a recovery stores the ID first, and then reads and opens the profi
   app.screens.open("code-entry");
   const running = tap(app, "recovery");
   await nextTurn();
-  assert.deepEqual(app.steps, ["read the list +add", "write +add +write", "recoverProfile +add"]);
+  assert.deepEqual(app.steps, [
+    "read the list +add",
+    "write +add +write",
+    "read the list +add",
+    "recoverProfile +add",
+  ]);
   assert.deepEqual(app.fake.calls[0]?.given, [code]);
   app.fake.answer("recoverProfile", returned(idB));
   await nextTurn();
-  assert.deepEqual(app.steps.slice(3), ["add +add", "write +add +write", "readProfile"]);
+  assert.deepEqual(app.steps.slice(4), ["add +add", "write +add +write", "readProfile"]);
   assert.equal(content(app), listOf([idA, idB]));
   assert.equal(app.screens.shown().screen, "code-entry");
   assert.equal(app.opened.length, 0);
@@ -310,6 +320,26 @@ test("adding: a list that fills while the action waits for its lock refuses it",
     assertNotSent(await running, "full");
     assert.deepEqual(sent(app), []);
     assert.equal(content(app), listOf([idA, idB, idC, idD]));
+  }
+});
+
+test("adding: a list that is read as full only after the first look is refused before the call", async () => {
+  for (const kind of kinds) {
+    const app = openApp({ ids: [idA, idB, idC] });
+    const full = listOf([idA, idB, idC, idD]);
+    const { watch } = app.storage;
+    // What another tab has stored arrives during the work under the write lock, at its test value.
+    app.storage.watch = (member) => {
+      watch(member);
+      if (member === "setItem") {
+        app.storage.values.set(listKey, full);
+      }
+    };
+    const running = tap(app, kind);
+    await nextTurn();
+    assert.deepEqual(sent(app), []);
+    assertNotSent(await running, "full");
+    assert.equal(content(app), full);
   }
 });
 

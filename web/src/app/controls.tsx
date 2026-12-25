@@ -57,6 +57,9 @@ interface ControlProps {
   // While its action runs, a tap does nothing (WR-C6). It keeps the focus, which a
   // disabled button would lose.
   readonly isBusy?: boolean;
+  // While there is nothing to do with it yet, a tap does nothing either. It has the dashed
+  // line and a pale picture, and no hourglass, because there is nothing to wait for.
+  readonly isOff?: boolean;
   // For one of several choices: whether it is the current one. The control shows it by a
   // thicker line, and what is inside it by another shape (WR-A4).
   readonly isChosen?: boolean;
@@ -70,6 +73,7 @@ export function Control({
   name,
   onTap,
   isBusy = false,
+  isOff = false,
   isChosen,
   language,
   children,
@@ -77,13 +81,13 @@ export function Control({
   return (
     <button
       type={plainButton}
-      className={styles.control}
+      className={isOff ? `${styles.control} ${styles.off}` : styles.control}
       aria-label={name}
-      aria-disabled={isBusy}
+      aria-disabled={isBusy || isOff}
       aria-pressed={isChosen}
       lang={language}
       onClick={() => {
-        if (!isBusy) {
+        if (!isBusy && !isOff) {
           onTap();
         }
       }}

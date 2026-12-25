@@ -463,7 +463,9 @@ test("start: code entry opens on a first visit, leads back and sends nothing", a
   await page.goto("/");
   await control(page, "enterCode").click();
   await expect(control(page, "back")).toBeVisible();
-  await expect(page.getByRole("button")).toHaveCount(1);
+  // The one way out, the 32 keys, "erase" and "send".
+  await expect(page.getByRole("button")).toHaveCount(1 + 32 + 2);
+  await expect(control(page, "home")).toHaveCount(0);
   await control(page, "back").click();
   await expect(control(page, "play")).toBeVisible();
   expect(countCalls(recorder)).toBe(0);

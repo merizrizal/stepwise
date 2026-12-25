@@ -202,7 +202,7 @@ test("start: the control rests while a creation or a recovery runs", () => {
 
 test("start: code entry opens its screen without a profile", () => {
   const { app } = open();
-  openCodeEntry(app);
+  openCodeEntry({ ...app, list: { read: () => ({ state: "nothing", profiles: [] }) } });
   assert.equal(app.screens.shown().screen, "code-entry");
   assert.equal(app.screens.shown().profile, undefined);
 });

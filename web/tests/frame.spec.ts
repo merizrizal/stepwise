@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Locator, Page } from "@playwright/test";
 import { build } from "vite";
+import { codeKeys } from "../src/app/code-input.ts";
 import { type ScreenName, screenNames, screens } from "../src/app/navigation.ts";
 import { type Language, languages } from "../src/keys.ts";
 import { translations } from "../src/translations.ts";
@@ -363,8 +364,9 @@ for (const { name, width, height } of sizes) {
     }
     // One or two ways on 15 screens, the two controls for a newer list, the two pathways, the
     // settings on the map, which has no pathway here and so no level, the three actions and the
-    // two languages of the settings, and the made-up ones.
-    expect(measured).toBe(2 * (15 + 3 + 2 + 2 + 1 + 3 + 2 + 2));
+    // two languages of the settings, the control that confirms a deletion, the 32 keys, "erase"
+    // and "send" of code entry, and the made-up ones.
+    expect(measured).toBe(2 * (15 + 3 + 2 + 2 + 1 + 3 + 2 + 1 + 32 + 2 + 2));
   });
 }
 
@@ -372,6 +374,8 @@ test("frame: every control has one name, from the translation file, in both lang
   page,
 }) => {
   await start(page, 1);
+  // The keys of code entry are characters, the same in every language.
+  const keyNames = codeKeys.map(({ name }) => name);
   for (const language of languages) {
     const { explorer, builder } = translations.pathways;
     const ownNames = Object.values(translations.languages).map((text) => text[language]);
@@ -380,6 +384,7 @@ test("frame: every control has one name, from the translation file, in both lang
       ...Object.values(pictureNames).map((text) => text[language]),
       `${explorer[language]}, 6–9`,
       `${builder[language]}, 9–12`,
+      ...keyNames,
     ]);
     await page.evaluate((one) => window.bench.app.language.show(one), language);
     for (const screen of screenNames) {
@@ -392,6 +397,10 @@ test("frame: every control has one name, from the translation file, in both lang
           // A language is marked by its own name, and its picture stands beside both (WR-L8).
           await expect(button.locator("img")).toHaveCount(0);
           await expect(button).toHaveText(name);
+        } else if (keyNames.includes(name)) {
+          // A key has no picture. What is written on it is in its name.
+          await expect(button.locator("img")).toHaveCount(0);
+          await expect(button).toHaveText(name.replaceAll(", ", ""));
         } else {
           await expect(button.locator("img").first()).toHaveAttribute("alt", "");
         }

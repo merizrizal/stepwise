@@ -17,9 +17,12 @@ export type MapText = "locked";
 export type SettingsText = "languageNotSaved";
 
 // Around a new recovery code.
-export type CodeText = "warning" | "lost" | "notShown";
+export type CodeText = "warning" | "lost" | "notShown" | "maybeUsed";
 
 export type CardText = "notReadable" | "notRemoved" | "removeUnknown" | "removeDeleted";
+
+// Before a player is deleted, and after a try to do it.
+export type DeletionText = "question" | "notDeleted" | "notKnown";
 
 export type PictureName =
   | "play"
@@ -71,6 +74,7 @@ type Translations = {
   languages: Record<Language, Text>;
   errors: Record<ErrorText, Text>;
   cards: Record<CardText, Text>;
+  deletion: Record<DeletionText, Text>;
   explanations: Record<ExplanationText, Text>;
   map: Record<MapText, Text>;
   settings: Record<SettingsText, Text>;
@@ -184,6 +188,22 @@ export const translations: Translations = {
       en: "This player is deleted, but the card is still here. If you take the card away, it cannot come back. Take the card away?",
     },
   },
+  // Before a player is deleted, and after a try that did not delete it. None of them says
+  // that a player is deleted when that is not known (WR-T5, WR-T6).
+  deletion: {
+    question: {
+      id: "Semua kemajuan pemain ini akan hilang dan tidak bisa kembali. Hapus pemain ini?",
+      en: "All progress of this player will be lost and cannot come back. Delete this player?",
+    },
+    notDeleted: {
+      id: "Pemain ini belum dihapus. Kamu bisa mencoba lagi.",
+      en: "This player is not deleted yet. You can try again.",
+    },
+    notKnown: {
+      id: "Belum tahu apakah pemain ini sudah dihapus. Kamu bisa mencoba lagi.",
+      en: "We do not know if this player has been deleted. You can try again.",
+    },
+  },
   // Why nothing was sent or saved, and what helps. None of them promises that something
   // will work (WR-F2, WR-K3 to WR-K5).
   explanations: {
@@ -204,8 +224,8 @@ export const translations: Translations = {
       en: "Stepwise has been updated, and a player is not saved yet. Go on here to save it.",
     },
     damaged: {
-      id: "Ada pemain yang tidak terbaca, jadi mungkin tidak muncul di sini. Pemain yang muncul tetap bisa main. Minta tolong orang dewasa, ya.",
-      en: "Some players cannot be read, so they may be missing here. The players that you see can still play. Please ask a grown-up for help.",
+      id: "Ada pemain yang tidak terbaca, jadi mungkin tidak muncul di sini. Minta tolong orang dewasa, ya.",
+      en: "Some players cannot be read, so they may be missing here. Please ask a grown-up for help.",
     },
     notSaved: {
       id: "Pemain ini belum tersimpan. Kamu tetap bisa main, tetapi pemain ini hilang kalau halaman ini ditutup. Coba simpan lagi, ya.",
@@ -248,6 +268,11 @@ export const translations: Translations = {
     notShown: {
       id: "Kode baru sudah dibuat, tetapi tidak sempat ditampilkan. Kode lama tidak berlaku lagi. Kamu bisa membuat kode lain.",
       en: "A new code was made, but it was not shown. The old code no longer works. You can make another one.",
+    },
+    // After a lost answer to the sending of a code (WR-R9).
+    maybeUsed: {
+      id: "Belum tahu apakah kode ini sudah terpakai. Kamu boleh mengirimnya lagi. Kode baru juga bisa dibuat di perangkat yang pertama.",
+      en: "We do not know if this code has been used. You can send it again. You can also make a new code on your first device.",
     },
   },
   // What a screen reader says for a picture. A picture of an action has its name, and

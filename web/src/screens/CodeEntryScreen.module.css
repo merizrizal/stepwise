@@ -1,0 +1,93 @@
+/* Six places, eight keys in a row, and below them "erase" on the left and "send" on the
+   right. */
+.entry {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap);
+  max-width: 100%;
+}
+
+.places {
+  display: flex;
+  justify-content: center;
+  gap: var(--gap);
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A place and a key look like a character of a shown code, so that a child finds it again. */
+.places > li {
+  display: grid;
+  place-items: center;
+  width: min(88px, 13vw);
+  height: 104px;
+  border: var(--line) solid var(--ink);
+  border-radius: var(--round);
+  background: var(--surface);
+  font-size: 64px;
+  font-weight: 700;
+  line-height: 1;
+  /* No selection and no menu after a long press that copies the code or searches for it. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Nothing entered there yet: another line, not only no character. */
+.places > .empty {
+  border-style: dashed;
+}
+
+/* Eight keys of 80 and their spaces. A narrower window takes fewer in a row. */
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  width: 710px;
+  max-width: 100%;
+}
+
+.keys > button {
+  width: 80px;
+  height: 68px;
+  padding: 4px;
+}
+
+.face {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* The letters that look like the digit, small beside it. */
+.lookAlikes {
+  font-size: 20px;
+  letter-spacing: 0.3em;
+  /* The space after the last letter would push the pair off the middle. */
+  margin-right: -0.3em;
+}
+
+/* "Erase" at the left end of the keys and "send" at the right one: far apart, and "send" is
+   beside the place of the two pathways, so that the second one of two quick taps on it
+   chooses neither. */
+.ends {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--gap);
+  width: 710px;
+  max-width: 100%;
+}
+
+/* "Send" has room beside its word, so that the hourglass in its corner covers none of it. */
+.ends > button:last-child {
+  padding-inline: 28px;
+}

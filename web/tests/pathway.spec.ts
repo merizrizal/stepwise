@@ -5,7 +5,7 @@
 // to expect(), which would print it. All answers are the server's own. A storage that
 // refuses and a list of a newer version are made by the test in the page.
 //
-// Not proven here: the map, which shows only that it is open.
+// Not proven here: what the map shows. Only that it is open is looked at.
 
 import type { Locator, Page } from "@playwright/test";
 import { type Language, languages, type Pathway, pathways } from "../src/keys.ts";
@@ -65,7 +65,7 @@ async function expectChoice(
   await expect(page.locator("html")).toHaveAttribute("lang", language);
 }
 
-// The map is not built yet: it has a way back to the choice and one to the start screen.
+// Of the map only its ways out are looked at: back to the choice, and to the start screen.
 async function expectMap(page: Page, language: Language = "id"): Promise<void> {
   await expect(control(page, "home", language)).toBeVisible();
   await expect(control(page, "back", language)).toBeVisible();

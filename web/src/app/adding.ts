@@ -119,6 +119,13 @@ export function profileAdding(parts: AddingParts): ProfileAdding {
     if (availability !== "available") {
       return { result: notSent(availability === "newer-data" ? "newer-data" : "no-storage") };
     }
+    // Asked again. A tab that has waited for the add lock does not always read at once what the
+    // one before it has stored, and the work under the write lock gave that time to arrive. This
+    // makes it rare and does not exclude it (WR-K2). An ID that the server then returns for a
+    // list that is full is kept all the same (WR-F4).
+    if (list.read().profiles.length >= mostProfiles) {
+      return { result: notSent("full") };
+    }
     if (!isHere()) {
       return { result: notSent("left") };
     }
