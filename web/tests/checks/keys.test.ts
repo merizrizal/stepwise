@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { avatarKeys, languages, nicknameKeys, pathways } from "../../src/keys.ts";
 import { avatarName, nicknameWord, pathwayName } from "../../src/text.ts";
 import { translations } from "../../src/translations.ts";
-import { type Waiting, waitingPictures, waitingWords } from "./placeholders.ts";
+import { listedPictures, listedWords, type Subject } from "./placeholders.ts";
 
 type ListName = "nicknameKeys" | "avatarKeys";
 type TextGroups = Record<string, Record<string, Record<string, string>>>;
@@ -62,7 +62,7 @@ function checkTexts(groups: TextGroups): string[] {
 }
 
 // Compares the subjects that exist with those that the list names.
-function compareSubjects(existing: string[], listed: readonly Waiting[]): string[] {
+function compareSubjects(existing: string[], listed: readonly Subject[]): string[] {
   const named = listed.map((one) => one.subject);
   return [
     ...existing.filter((one) => !named.includes(one)).map((one) => `not listed: ${one}`),
@@ -184,15 +184,18 @@ function existingPictures(): string[] {
     .map((path) => `src/art/${path}`);
 }
 
-test("every picture and group of texts that waits for approval is listed", (t) => {
-  assert.deepEqual(compareSubjects(existingPictures(), waitingPictures), []);
-  assert.deepEqual(compareSubjects(Object.keys(translations), waitingWords), []);
+test("every picture and group of texts is listed, and those that wait for approval are printed", (t) => {
+  assert.deepEqual(compareSubjects(existingPictures(), listedPictures), []);
+  assert.deepEqual(compareSubjects(Object.keys(translations), listedWords), []);
 
-  for (const { subject, waitsFor } of waitingPictures) {
+  const isWaiting = ({ waitsFor }: Subject) => waitsFor !== undefined;
+  const waiting = [...listedPictures, ...listedWords].filter(isWaiting);
+  t.diagnostic(`waiting for approval: ${waiting.length}`);
+  for (const { subject, waitsFor } of listedPictures.filter(isWaiting)) {
     t.diagnostic(`picture ${subject}: waits for ${waitsFor}`);
   }
   const groups: TextGroups = translations;
-  for (const { subject, waitsFor } of waitingWords) {
+  for (const { subject, waitsFor } of listedWords.filter(isWaiting)) {
     t.diagnostic(`words "${subject}": wait for ${waitsFor}`);
     for (const [key, text] of Object.entries(groups[subject] ?? {})) {
       t.diagnostic(`  ${key}: ${languages.map((one) => `${one} "${text[one]}"`).join(", ")}`);
@@ -202,17 +205,17 @@ test("every picture and group of texts that waits for approval is listed", (t) =
 
 test("a picture or a group of texts that is not listed is found", () => {
   assert.deepEqual(
-    compareSubjects([...existingPictures(), "src/art/made-up.svg"], waitingPictures),
+    compareSubjects([...existingPictures(), "src/art/made-up.svg"], listedPictures),
     ["not listed: src/art/made-up.svg"],
   );
-  assert.deepEqual(compareSubjects([...Object.keys(translations), "madeUp"], waitingWords), [
+  assert.deepEqual(compareSubjects([...Object.keys(translations), "madeUp"], listedWords), [
     "not listed: madeUp",
   ]);
 });
 
 test("a listed picture that does not exist is found", () => {
   const madeUp = { subject: "src/art/made-up.svg", waitsFor: "a drawing" };
-  assert.deepEqual(compareSubjects(existingPictures(), [...waitingPictures, madeUp]), [
+  assert.deepEqual(compareSubjects(existingPictures(), [...listedPictures, madeUp]), [
     "does not exist: src/art/made-up.svg",
   ]);
 });

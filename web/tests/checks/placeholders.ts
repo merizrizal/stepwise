@@ -1,11 +1,16 @@
-// Every picture and every group of texts of the app. Each one waits for the owner's
-// approval, and none of them is approved. A test prints this list and finds a picture
-// or a group of texts that is not named. Nothing in src/ imports it.
+// Every picture and every group of texts of the app, and whether the owner has approved
+// it. On 2026-12-26 the owner approved all 65 pictures and all texts, and checked the
+// Indonesian words. A test finds a picture or a group of texts that is not named, and
+// prints those that still wait. Nothing in src/ imports it.
+//
+// An approval is for the picture or the text as it was on that day. Whoever changes one or
+// adds a text to a group gives it a "waitsFor" again: no test sees that.
 
-export interface Waiting {
+export interface Subject {
   // A file below web/, or a group of translations.ts.
   subject: string;
-  waitsFor: string;
+  // Left out for an approved one.
+  waitsFor?: string;
 }
 
 // Below src/art/, without the ending. Each file is named, so that a new one is seen.
@@ -77,26 +82,23 @@ const drawings = [
   "pictures/write-down",
 ];
 
-export const waitingPictures: readonly Waiting[] = drawings.map((name) => ({
+export const listedPictures: readonly Subject[] = drawings.map((name) => ({
   subject: `src/art/${name}.svg`,
-  waitsFor: "the owner's approval",
 }));
 
-const wordsWaitFor = "the owner's approval and a check of the Indonesian words";
-
-// A group stands for all of its texts, also for one that is added later.
-export const waitingWords: readonly Waiting[] = [
-  { subject: "nicknames", waitsFor: wordsWaitFor },
-  { subject: "avatars", waitsFor: wordsWaitFor },
-  { subject: "pathways", waitsFor: wordsWaitFor },
-  { subject: "neutral", waitsFor: wordsWaitFor },
-  { subject: "languages", waitsFor: wordsWaitFor },
-  { subject: "errors", waitsFor: wordsWaitFor },
-  { subject: "cards", waitsFor: wordsWaitFor },
-  { subject: "deletion", waitsFor: wordsWaitFor },
-  { subject: "explanations", waitsFor: wordsWaitFor },
-  { subject: "map", waitsFor: wordsWaitFor },
-  { subject: "settings", waitsFor: wordsWaitFor },
-  { subject: "codes", waitsFor: wordsWaitFor },
-  { subject: "pictures", waitsFor: wordsWaitFor },
+// A group stands for all of its texts.
+export const listedWords: readonly Subject[] = [
+  { subject: "nicknames" },
+  { subject: "avatars" },
+  { subject: "pathways" },
+  { subject: "neutral" },
+  { subject: "languages" },
+  { subject: "errors" },
+  { subject: "cards" },
+  { subject: "deletion" },
+  { subject: "explanations" },
+  { subject: "map" },
+  { subject: "settings" },
+  { subject: "codes" },
+  { subject: "pictures" },
 ];

@@ -1,8 +1,8 @@
 // The guards around the profile list (ADR 0004 §3.7): whether a call that adds a
 // profile may start, and whether a new ID is still there some seconds after it was
 // stored. The check after storing repairs a list that another tab wrote over. A
-// small window stays in which two tabs write in the same instant and one change is
-// lost, also with locks (WR-K2).
+// window stays in which two tabs write in the same instant and one change is lost,
+// also with locks (WR-K2).
 
 import { type BackupStorage, makeDueCopy } from "./backup.ts";
 import { profilesKey, readProfiles } from "./format.ts";
