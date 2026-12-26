@@ -1,0 +1,48 @@
+/* The colours and sizes of the whole app, and what applies to every page of it. */
+
+:root {
+  --ink: #22304a;
+  --paper: #fff9ea;
+  --surface: #ffffff;
+  /* Behind a message. The picture says what it is about, and never this colour alone. */
+  --notice: #ffeeb8;
+  --focus: #1f5fa8;
+
+  /* The smallest side of anything that can be tapped (WR-A3). */
+  --target: 48px;
+  --picture: 48px;
+  --large-picture: 160px;
+  --gap: 12px;
+  --round: 16px;
+  --line: 3px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  height: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Both pass the height of the window on to the frame, and a long word never makes the page
+   wider than the window. */
+body,
+#root {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+body {
+  min-height: 100%;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 20px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}

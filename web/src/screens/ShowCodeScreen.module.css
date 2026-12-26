@@ -1,0 +1,74 @@
+/* As high as the window. The confirming control is at the bottom, where the settings have no
+   "show code": the second one of two quick taps on that must not confirm. */
+.warning {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap);
+  max-width: 100%;
+}
+
+.what {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.text {
+  max-width: 32em;
+}
+
+.shown {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(4 * var(--gap));
+  max-width: 100%;
+}
+
+.code {
+  display: flex;
+  justify-content: center;
+  gap: var(--gap);
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* In the letters of the whole app. It cannot be marked, so a long press opens no menu that
+   copies the code or searches for it. */
+.character {
+  display: grid;
+  place-items: center;
+  width: min(112px, 14vw);
+  height: 136px;
+  border: var(--line) solid var(--ink);
+  border-radius: var(--round);
+  background: var(--surface);
+  font-size: 84px;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.hints {
+  --large-picture: 112px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: calc(2 * var(--gap)) calc(5 * var(--gap));
+}
+
+.hint {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 320px;
+}

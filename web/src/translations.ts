@@ -1,0 +1,326 @@
+// Every text of the app, in both languages (ADR 0004 §3.3). No interface text
+// stands anywhere else. The type check refuses a missing key, a missing
+// language and a repeated key.
+
+import type { AvatarKey, Language, NicknameKey, Pathway } from "./keys.ts";
+
+export type Text = Record<Language, string>;
+
+export type ErrorText = "general" | "recoveryFailed" | "rateLimited" | "recoveryBlocked";
+
+export type ExplanationText =
+  "full" | "noStorage" | "newer" | "newerAndNotSaved" | "damaged" | "notSaved" | "notSavedForNewer";
+
+// On the level map.
+export type MapText = "locked";
+
+export type SettingsText = "languageNotSaved";
+
+// Around a new recovery code.
+export type CodeText = "warning" | "lost" | "notShown" | "maybeUsed";
+
+export type CardText = "notReadable" | "notRemoved" | "removeUnknown" | "removeDeleted";
+
+// Before a player is deleted, and after a try to do it.
+export type DeletionText = "question" | "notDeleted" | "notKnown";
+
+export type PictureName =
+  | "play"
+  | "newPlayer"
+  | "home"
+  | "back"
+  | "settings"
+  | "languages"
+  | "showCode"
+  | "enterCode"
+  | "send"
+  | "erase"
+  | "deletePlayer"
+  | "removeCard"
+  | "confirm"
+  | "tryAgain"
+  | "reload"
+  | "goOn"
+  | "waiting"
+  | "later"
+  | "full"
+  | "noStorage"
+  | "notSaved"
+  | "damagedData"
+  | "notFound"
+  | "notRemoved"
+  | "notDeleted"
+  | "progressLost"
+  | "codeNotWorking"
+  | "notKnown"
+  | "oldCodeEnds"
+  | "noCode"
+  | "writeDown"
+  | "worksOnce"
+  | "noLevels"
+  | "generalError"
+  | "levelSolved"
+  | "levelCurrent"
+  | "levelLocked"
+  | "star"
+  | "cue";
+
+// The type is written out, so that a fault is reported here and only here.
+type Translations = {
+  nicknames: Record<NicknameKey, Text>;
+  avatars: Record<AvatarKey, Text>;
+  pathways: Record<Pathway, Text>;
+  neutral: Record<"nickname" | "avatar", Text>;
+  languages: Record<Language, Text>;
+  errors: Record<ErrorText, Text>;
+  cards: Record<CardText, Text>;
+  deletion: Record<DeletionText, Text>;
+  explanations: Record<ExplanationText, Text>;
+  map: Record<MapText, Text>;
+  settings: Record<SettingsText, Text>;
+  codes: Record<CodeText, Text>;
+  pictures: Record<PictureName, Text>;
+};
+
+export const translations: Translations = {
+  nicknames: {
+    sunny: { id: "Cerah", en: "Sunny" },
+    brave: { id: "Berani", en: "Brave" },
+    clever: { id: "Cerdas", en: "Clever" },
+    swift: { id: "Gesit", en: "Swift" },
+    happy: { id: "Bahagia", en: "Happy" },
+    bright: { id: "Cemerlang", en: "Bright" },
+    jolly: { id: "Riang", en: "Jolly" },
+    curious: { id: "Penasaran", en: "Curious" },
+    gentle: { id: "Lembut", en: "Gentle" },
+    lucky: { id: "Beruntung", en: "Lucky" },
+    speedy: { id: "Kilat", en: "Speedy" },
+    sparkly: { id: "Berkilau", en: "Sparkly" },
+    calm: { id: "Tenang", en: "Calm" },
+    bold: { id: "Tegas", en: "Bold" },
+    merry: { id: "Gembira", en: "Merry" },
+    cheerful: { id: "Ceria", en: "Cheerful" },
+    daring: { id: "Petualang", en: "Daring" },
+    friendly: { id: "Ramah", en: "Friendly" },
+    playful: { id: "Asyik", en: "Playful" },
+    quick: { id: "Cepat", en: "Quick" },
+    snappy: { id: "Sigap", en: "Snappy" },
+    witty: { id: "Jenaka", en: "Witty" },
+    zippy: { id: "Lincah", en: "Zippy" },
+    kind: { id: "Baik Hati", en: "Kind" },
+    mellow: { id: "Santai", en: "Mellow" },
+    noble: { id: "Mulia", en: "Noble" },
+    peppy: { id: "Semangat", en: "Peppy" },
+    plucky: { id: "Gigih", en: "Plucky" },
+    radiant: { id: "Bersinar", en: "Radiant" },
+    sturdy: { id: "Kokoh", en: "Sturdy" },
+    cosmic: { id: "Kosmik", en: "Cosmic" },
+    mighty: { id: "Hebat", en: "Mighty" },
+  },
+  avatars: {
+    fox: { id: "Rubah", en: "Fox" },
+    owl: { id: "Burung Hantu", en: "Owl" },
+    otter: { id: "Berang-berang", en: "Otter" },
+    panda: { id: "Panda", en: "Panda" },
+    rabbit: { id: "Kelinci", en: "Rabbit" },
+    turtle: { id: "Kura-kura", en: "Turtle" },
+    dolphin: { id: "Lumba-lumba", en: "Dolphin" },
+    penguin: { id: "Penguin", en: "Penguin" },
+    tiger: { id: "Harimau", en: "Tiger" },
+    elephant: { id: "Gajah", en: "Elephant" },
+    giraffe: { id: "Jerapah", en: "Giraffe" },
+    monkey: { id: "Monyet", en: "Monkey" },
+    hedgehog: { id: "Landak", en: "Hedgehog" },
+    frog: { id: "Katak", en: "Frog" },
+    whale: { id: "Paus", en: "Whale" },
+    parrot: { id: "Burung Nuri", en: "Parrot" },
+  },
+  pathways: {
+    explorer: { id: "Penjelajah", en: "Explorer" },
+    builder: { id: "Pembangun", en: "Builder" },
+  },
+  // Shown for a nickname or avatar key that this version does not know.
+  neutral: {
+    nickname: { id: "Pemain", en: "Player" },
+    avatar: { id: "Gambar", en: "Picture" },
+  },
+  // Each language by its own name, so that whoever speaks it finds it. The words are the
+  // same in both languages on purpose (WR-L8).
+  languages: {
+    id: { id: "Bahasa Indonesia", en: "Bahasa Indonesia" },
+    en: { id: "English", en: "English" },
+  },
+  // After a call that did not work. None gives a reason, and none says that a
+  // code is wrong or can still be used when that is not known (WR-R8, WR-R9).
+  errors: {
+    general: {
+      id: "Ups, ada yang tidak beres. Kamu bisa mencoba lagi.",
+      en: "Oops, something went wrong. You can try again.",
+    },
+    recoveryFailed: {
+      id: "Kode ini tidak berhasil. Periksa kodenya, lalu coba lagi.",
+      en: "This code did not work. Check the code and try again.",
+    },
+    rateLimited: {
+      id: "Tunggu sebentar, ya. Nanti kamu bisa mencoba lagi.",
+      en: "Please wait a little. Then you can try again.",
+    },
+    recoveryBlocked: {
+      id: "Kode belum bisa diperiksa sekarang. Coba lagi nanti, ya.",
+      en: "Codes cannot be checked right now. Please try again later.",
+    },
+  },
+  // On the card of a player, and in the question before a card is taken away. They speak
+  // of the card, because that is all that goes, and none of them sounds like a lock
+  // (WR-P5, WR-P7, D-24).
+  cards: {
+    notReadable: { id: "Belum bisa ditampilkan", en: "Cannot be shown right now" },
+    notRemoved: {
+      id: "Pemain sudah dihapus, tetapi kartunya masih di sini",
+      en: "The player is deleted, but the card is still here",
+    },
+    removeUnknown: {
+      id: "Pemain ini tidak ditemukan. Kalau kartunya disingkirkan, kartu ini tidak bisa kembali. Singkirkan kartunya?",
+      en: "This player cannot be found. If you take the card away, it cannot come back. Take the card away?",
+    },
+    removeDeleted: {
+      id: "Pemain ini sudah dihapus, tetapi kartunya masih di sini. Kalau kartunya disingkirkan, kartu ini tidak bisa kembali. Singkirkan kartunya?",
+      en: "This player is deleted, but the card is still here. If you take the card away, it cannot come back. Take the card away?",
+    },
+  },
+  // Before a player is deleted, and after a try that did not delete it. None of them says
+  // that a player is deleted when that is not known (WR-T5, WR-T6).
+  deletion: {
+    question: {
+      id: "Semua kemajuan pemain ini akan hilang dan tidak bisa kembali. Hapus pemain ini?",
+      en: "All progress of this player will be lost and cannot come back. Delete this player?",
+    },
+    notDeleted: {
+      id: "Pemain ini belum dihapus. Kamu bisa mencoba lagi.",
+      en: "This player is not deleted yet. You can try again.",
+    },
+    notKnown: {
+      id: "Belum tahu apakah pemain ini sudah dihapus. Kamu bisa mencoba lagi.",
+      en: "We do not know if this player has been deleted. You can try again.",
+    },
+  },
+  // Why nothing was sent or saved, and what helps. None of them promises that something
+  // will work (WR-F2, WR-K3 to WR-K5).
+  explanations: {
+    full: {
+      id: "Semua tempat sudah terisi. Untuk menambah pemain, hapus dulu satu pemain: pilih pemainnya, lalu buka Pengaturan.",
+      en: "All places are taken. To add a player, delete one first: pick that player, then open Settings.",
+    },
+    noStorage: {
+      id: "Pemain tidak bisa diingat di sini, jadi belum ada pemain yang ditambahkan. Minta tolong orang dewasa, ya.",
+      en: "Players cannot be remembered here, so no player was added. Please ask a grown-up for help.",
+    },
+    newer: {
+      id: "Stepwise sudah diperbarui. Buka lagi halaman ini dulu, ya. Kamu juga bisa melanjutkan di sini.",
+      en: "Stepwise has been updated. Please open this page again first. You can also go on here.",
+    },
+    newerAndNotSaved: {
+      id: "Stepwise sudah diperbarui, dan ada pemain yang belum tersimpan. Lanjutkan di sini untuk menyimpannya.",
+      en: "Stepwise has been updated, and a player is not saved yet. Go on here to save it.",
+    },
+    damaged: {
+      id: "Ada pemain yang tidak terbaca, jadi mungkin tidak muncul di sini. Minta tolong orang dewasa, ya.",
+      en: "Some players cannot be read, so they may be missing here. Please ask a grown-up for help.",
+    },
+    notSaved: {
+      id: "Pemain ini belum tersimpan. Kamu tetap bisa main, tetapi pemain ini hilang kalau halaman ini ditutup. Coba simpan lagi, ya.",
+      en: "This player is not saved yet. You can still play, but the player is gone when this page is closed. Please try to save it again.",
+    },
+    notSavedForNewer: {
+      id: "Pemain ini belum tersimpan, karena Stepwise sudah diperbarui. Pemain ini hilang kalau halaman ini ditutup. Lanjutkan untuk menyimpannya.",
+      en: "This player is not saved yet, because Stepwise has been updated. The player is gone when this page is closed. Go on to save it.",
+    },
+  },
+  // The answer to a tap on a locked level. It promises nothing and tells no rule, because
+  // only the server knows what opens a level (WR-M6, INV-1).
+  map: {
+    locked: {
+      id: "Level ini masih terkunci. Mainkan dulu level yang terbuka, ya.",
+      en: "This level is still locked. Play an open level first.",
+    },
+  },
+  // In the settings of a player. The language stays on the screen, and only that is not
+  // saved with the player. The text says "language", so that the player does not seem to be
+  // lost (WR-L6).
+  settings: {
+    languageNotSaved: {
+      id: "Pilihan bahasa belum tersimpan. Kamu bisa mencoba lagi.",
+      en: "The language is not saved yet. You can try again.",
+    },
+  },
+  // Before and after a new code. The old one ends when the server makes the new one, not when
+  // that is shown. So after a lost answer nothing here says that no code was made, only what
+  // is known (WR-T2, WR-T4). They speak of codes alone, so that no player seems to be lost.
+  codes: {
+    warning: {
+      id: "Kalau kode baru dibuat, kode lama tidak berlaku lagi. Buat kode baru?",
+      en: "When a new code is made, the old code stops working. Make a new code?",
+    },
+    lost: {
+      id: "Kode tidak bisa ditampilkan. Kode lama mungkin tidak berlaku lagi. Kamu bisa membuat kode baru.",
+      en: "No code can be shown. The old code may no longer work. You can make a new one.",
+    },
+    notShown: {
+      id: "Kode baru sudah dibuat, tetapi tidak sempat ditampilkan. Kode lama tidak berlaku lagi. Kamu bisa membuat kode lain.",
+      en: "A new code was made, but it was not shown. The old code no longer works. You can make another one.",
+    },
+    // After a lost answer to the sending of a code (WR-R9).
+    maybeUsed: {
+      id: "Belum tahu apakah kode ini sudah terpakai. Kamu boleh mengirimnya lagi. Kode baru juga bisa dibuat di perangkat yang pertama.",
+      en: "We do not know if this code has been used. You can send it again. You can also make a new code on your first device.",
+    },
+  },
+  // What a screen reader says for a picture. A picture of an action has its name, and
+  // one of a message says the message in short. An avatar, a pathway and the neutral
+  // picture have their words above.
+  pictures: {
+    // Actions.
+    play: { id: "Main", en: "Play" },
+    newPlayer: { id: "Pemain baru", en: "New player" },
+    home: { id: "Ke halaman awal", en: "Go to the start" },
+    back: { id: "Kembali", en: "Back" },
+    settings: { id: "Pengaturan", en: "Settings" },
+    languages: { id: "Bahasa", en: "Language" },
+    showCode: { id: "Tampilkan kode", en: "Show a code" },
+    enterCode: { id: "Masukkan kode", en: "Enter a code" },
+    send: { id: "Kirim", en: "Send" },
+    erase: { id: "Hapus yang terakhir", en: "Erase the last one" },
+    deletePlayer: { id: "Hapus pemain", en: "Delete player" },
+    removeCard: { id: "Singkirkan kartu", en: "Take the card away" },
+    confirm: { id: "Ya", en: "Yes" },
+    tryAgain: { id: "Coba lagi", en: "Try again" },
+    reload: { id: "Buka lagi halaman ini", en: "Open this page again" },
+    goOn: { id: "Lanjutkan", en: "Go on" },
+    // Messages.
+    waiting: { id: "Tunggu sebentar", en: "One moment" },
+    later: { id: "Coba lagi nanti", en: "Try again later" },
+    full: { id: "Semua tempat sudah terisi", en: "All places are taken" },
+    noStorage: { id: "Pemain tidak bisa diingat di sini", en: "Players cannot be remembered here" },
+    notSaved: { id: "Belum tersimpan", en: "Not saved yet" },
+    damagedData: { id: "Ada pemain yang tidak terbaca", en: "Some players cannot be read" },
+    notFound: { id: "Pemain tidak ditemukan", en: "Player not found" },
+    notRemoved: { id: "Kartu belum bisa disingkirkan", en: "The card could not be taken away yet" },
+    notDeleted: { id: "Pemain belum dihapus", en: "Player not deleted yet" },
+    progressLost: { id: "Semua kemajuan akan hilang", en: "All progress will be lost" },
+    codeNotWorking: { id: "Kode tidak berhasil", en: "The code did not work" },
+    notKnown: { id: "Belum diketahui", en: "Not known" },
+    oldCodeEnds: { id: "Kode lama tidak berlaku lagi", en: "The old code stops working" },
+    noCode: { id: "Kode tidak bisa ditampilkan", en: "No code can be shown" },
+    writeDown: { id: "Tulis kodenya", en: "Write the code down" },
+    worksOnce: { id: "Hanya bisa dipakai satu kali", en: "Works only once" },
+    noLevels: { id: "Belum ada level", en: "No levels yet" },
+    generalError: { id: "Ada yang tidak beres", en: "Something went wrong" },
+    // The level map.
+    levelSolved: { id: "Level selesai", en: "Solved level" },
+    levelCurrent: { id: "Level terbuka", en: "Open level" },
+    levelLocked: { id: "Level terkunci", en: "Locked level" },
+    star: { id: "Bintang", en: "Star" },
+    // The second sign of a profile (WR-P2). Its number follows the word.
+    cue: { id: "Tanda", en: "Sign" },
+  },
+};

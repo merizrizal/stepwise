@@ -37,3 +37,45 @@ jobs:
         run: go test ./...
       - name: Level check
         run: go run ./cmd/levelcheck internal/rules/testdata/levels/valid
+
+  # The frontend (ADR 0004 §3.6): no secrets, no artifacts, no cache.
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The browser tests build the server and run against it.
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.node-version
+          package-manager-cache: false
+      # A step of its own at the root of the repository, so that no browser test waits for a download.
+      - name: Download Go modules
+        run: go mod download
+      - name: Install packages
+        working-directory: web
+        run: npm ci --ignore-scripts
+      - name: Lint and format check
+        working-directory: web
+        run: npm run lint
+      - name: Type check
+        working-directory: web
+        run: npm run typecheck
+      - name: Unit tests
+        working-directory: web
+        run: npm test
+      # The build script also runs the checks of the built files.
+      - name: Build
+        working-directory: web
+        run: npm run build
+      # The tests drive the Google Chrome of the runner image; no browser is downloaded.
+      - name: Browser tests
+        working-directory: web
+        run: npm run test:browser

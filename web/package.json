@@ -1,0 +1,31 @@
+{
+  "name": "stepwise-web",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26.15.1 <27"
+  },
+  "scripts": {
+    "dev": "vite",
+    "lint": "biome ci --error-on-warnings",
+    "format": "biome check --write --linter-enabled=false",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"tests/checks/!(build).test.ts\" \"src/**/*.test.ts\"",
+    "build": "vite build && node --test tests/checks/build.test.ts",
+    "review": "exec node tests/support/review.ts",
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.1.2",
+    "vite": "7.3.8"
+  }
+}

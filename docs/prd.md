@@ -8,7 +8,7 @@
 
 **Project name:** Stepwise
 
-**Status:** Approved and accepted by the product owner as the current product-requirements baseline. Version 0.2 adds the owner decisions D-03 to D-13 from the 10 December 2026 review of this PRD and its implementation plan, D-14 and D-15 from the Phase 01 scope-readiness review, and D-16 from the Phase 01 draft-specification review, all on the same day, and D-17 to D-19 from the Phase 02 scope-readiness review of 12 December 2026, and D-20 to D-22 from the Phase 03 scope-readiness review of 20 December 2026 (see "Decisions"). Version 0.1 (8 December 2026) is the previous approved baseline. PD-001–006 are retained; the new and clarified behavioral constraints in this revision are approved product requirements. PRD approval is not approval of an architecture, implementation contract, implementation or deployment.
+**Status:** Approved and accepted by the product owner as the current product-requirements baseline. Version 0.2 adds the owner decisions D-03 to D-13 from the 10 December 2026 review of this PRD and its implementation plan, D-14 and D-15 from the Phase 01 scope-readiness review, and D-16 from the Phase 01 draft-specification review, all on the same day, and D-17 to D-19 from the Phase 02 scope-readiness review of 12 December 2026, and D-20 to D-22 from the Phase 03 scope-readiness review of 20 December 2026, and D-23 and D-24 from the Phase 04 scope-readiness review of 24 December 2026 (see "Decisions"). Version 0.1 (8 December 2026) is the previous approved baseline. PD-001–006 are retained; the new and clarified behavioral constraints in this revision are approved product requirements. PRD approval is not approval of an architecture, implementation contract, implementation or deployment.
 
 ## Overview
 
@@ -56,9 +56,9 @@ The core loop is: pick a level, build a program from blocks, press Run, watch th
 
 **Player profile**
 
-- **FR-01** The app creates an anonymous player profile on first visit: a server-generated ID, a nickname chosen from a fixed word list, and an avatar from a fixed set. A "new player" choice on the start screen creates further profiles on the same device.
-- **FR-02** Up to 4 profile IDs are stored in the browser so progress survives a reload on the same device. When a browser holds more than one profile, the start screen lets the child pick theirs by avatar and nickname; no text entry is needed (D-09). Anyone using the device can open any profile stored on it.
-- **FR-03** A player can show a 6-character recovery code from settings and enter it on another device to continue the same profile. Each "show code" generates a new code and invalidates the previous one; only a hash of the current code is stored (D-05). A code works once: a successful recovery uses it up. Codes use the Crockford Base32 alphabet; entry ignores case and reads O as 0 and I or L as 1 (D-06).
+- **FR-01** The app creates an anonymous player profile when the child taps Play during the first visit (D-23): a server-generated ID, a nickname chosen from a fixed word list, and an avatar from a fixed set. A "new player" choice on the start screen creates further profiles on the same device.
+- **FR-02** Up to 4 profile IDs are stored in the browser so progress survives a reload on the same device. When a browser holds more than one profile, the start screen lets the child pick theirs by avatar and nickname; no text entry is needed (D-09). Anyone using the device can open any profile stored on it. When 4 profiles are stored, "new player" and recovery-code entry are refused until a profile is deleted (D-24).
+- **FR-03** A player can show a 6-character recovery code from settings and enter it on another device to continue the same profile. A code can be entered from the start screen as well as from settings (D-23). Each "show code" generates a new code and invalidates the previous one; only a hash of the current code is stored (D-05). A code works once: a successful recovery uses it up. Codes use the Crockford Base32 alphabet; entry ignores case and reads O as 0 and I or L as 1 (D-06).
 
 **Levels**
 
@@ -204,6 +204,8 @@ The chunks run from pure logic outward, so each one builds on behaviour already 
 - **D-20** Profile read: the caller reads its own profile with `GET /api/v1/players/me` (nickname key, avatar key, language). The recovery response still returns only the player ID. Decided 2026-12-20.
 - **D-21** Log tag: operational logs carry a derived, non-reversible tag of the player ID and never the ID itself. The tag is for the 128-bit player ID only. Decided 2026-12-20.
 - **D-22** Recovery cap: when the server-wide cap on failed recovery attempts is reached, the server logs an alert and blocks recovery for a cooldown. The numbers are set in the Phase 03 task contract. Decided 2026-12-20.
+- **D-23** First profile: the first visit shows the start screen; the first profile is created when the child taps Play, with no sign-up; the start screen also offers recovery-code entry. Decided 2026-12-24.
+- **D-24** Full browser: when 4 profiles are stored, "new player" and recovery-code entry are refused before the server is called; a profile must be deleted first. Decided 2026-12-24.
 
 **Accepted risks**
 

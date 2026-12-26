@@ -39,3 +39,10 @@ go.work.sum
 *.db-shm
 *.sqlite
 *.sqlite3
+
+# Web app dependencies, build output, test reports and local env files
+/web/node_modules/
+/web/dist/
+/web/test-results/
+/web/playwright-report/
+.env.*
