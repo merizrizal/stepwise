@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test \"tests/checks/!(build).test.ts\" \"src/**/*.test.ts\"",
     "build": "vite build && node --test tests/checks/build.test.ts",
+    "review": "exec node tests/support/review.ts",
     "test:browser": "playwright test"
   },
   "dependencies": {

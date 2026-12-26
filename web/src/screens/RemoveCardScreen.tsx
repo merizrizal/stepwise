@@ -29,12 +29,14 @@ export function RemoveCardScreen({ visit: { profile } }: RemoveCardScreenProps) 
         </div>
         <p className={styles.text}>{question.text[language]}</p>
       </div>
-      <SignControl
-        sign={signs.confirm}
-        withWord
-        isBusy={isBusy}
-        onTap={() => void confirmRemoval(app)}
-      />
+      <div className={styles.confirm}>
+        <SignControl
+          sign={signs.confirm}
+          withWord
+          isBusy={isBusy}
+          onTap={() => void confirmRemoval(app)}
+        />
+      </div>
     </div>
   );
 }

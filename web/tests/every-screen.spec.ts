@@ -1,0 +1,2582 @@
+// Every screen of the app, on the build in Chrome with a real Stepwise server (WR-A1, WR-A3 to
+// WR-A6, WR-M2, WR-C6, WR-C8, WR-L6, WR-L8, WR-P2): what reacts to a tap, no sideways scrolling,
+// names and pictures in both languages, the focus by the keyboard, every action by mouse, touch and
+// keyboard, the waiting sign with one request for each action that calls the server or waits for
+// another tab, and what differs without colour.
+//
+// The screens come from navigation.ts and the ways to them from support/visit-screens.ts, so a
+// screen that has no way, no measured state or no action here fails a test.
+//
+// Where an answer is not the server's own, the name of the test, of the measured state or of the
+// action says "replaced"; a delayed one is its own. The IDs and codes here are real ones of temporary databases. A failed assertion prints
+// both sides, and Playwright writes the page of a failed test into a file. So a test reads names,
+// words of the app and numbers, never a character of a code, and every page is emptied before a test
+// ends.
+//
+// Not proven here: other browsers and devices, a screen reader, a real finger, and that a child
+// understands the pictures.
+
+import type { BrowserContext, Locator, Page, Route } from "@playwright/test";
+import { codeKeys } from "../src/app/code-input.ts";
+import { type ScreenName, screenNames } from "../src/app/navigation.ts";
+import { cueSign } from "../src/art/index.ts";
+import { type Language, languages, type Pathway } from "../src/keys.ts";
+import { notSavedName } from "../src/screens/explanations.ts";
+import { levelFace } from "../src/screens/level-map.ts";
+import { pathwayChoices } from "../src/screens/pathway-choice.ts";
+import { cardFace, cardName, removeAgainName } from "../src/screens/picker.ts";
+import { addLockName, writeLockName } from "../src/storage/locks.ts";
+import type { ProfileHandle } from "../src/storage/profiles.ts";
+import { avatarName, nicknameWord } from "../src/text.ts";
+import { type PictureName, translations } from "../src/translations.ts";
+import { placesHold, recoverPath, typeCode } from "./support/codes.ts";
+import { holdAnswers, holdElsewhere, silenceReadings } from "./support/held.ts";
+import {
+  importLevels,
+  listLevels,
+  numberedLevels,
+  solveLevel,
+  type TreePlan,
+  writeTree,
+} from "./support/levels.ts";
+import { listOf, type MadeProfile, makeProfiles, storedList } from "./support/profiles.ts";
+import { test as base, expect, type StepwiseServer, startServer } from "./support/server.ts";
+import { refuseLists } from "./support/storage.ts";
+import type { Recorder } from "./support/test.ts";
+import { lockState } from "./support/two-pages.ts";
+import {
+  card,
+  cards,
+  choice,
+  control,
+  deleteOnServer,
+  marksIn,
+  me,
+  newCode,
+  openStored,
+  type Parts,
+  prepare,
+  type Recipe,
+  recipes,
+} from "./support/visit-screens.ts";
+
+const sizes = [
+  { size: "tablet upright", width: 800, height: 1280 },
+  { size: "tablet across", width: 1280, height: 800 },
+  { size: "laptop", width: 1366, height: 768 },
+] as const;
+const laptop = sizes[2];
+
+const players = "/api/v1/players";
+const { languages: ownNames, explanations, cards: cardWords, deletion, codes } = translations;
+
+const sign = (name: PictureName, language: Language) => translations.pictures[name][language];
+const languageNames = (language: Language) => languages.map((one) => ownNames[one][language]);
+const otherOf = (language: Language): Language => (language === "id" ? "en" : "id");
+const keyNames = codeKeys.map(({ name }) => name);
+
+// A level tree of its own, only for the screens of the map.
+const test = base.extend<{ plan: TreePlan | undefined }>({
+  plan: [undefined, { option: true }],
+  server: async ({ place, plan }, use) => {
+    const server = await startServer(place, plan === undefined ? {} : { levels: writeTree(plan) });
+    await use(server);
+    await server.stop();
+  },
+});
+
+test.afterEach(async ({ context, recorder }) => {
+  // What the pages have to report comes first. A page can show a code.
+  await recorder.findings();
+  await Promise.all(context.pages().map((page) => page.goto("about:blank")));
+});
+
+interface Scene {
+  readonly page: Page;
+  readonly server: StepwiseServer;
+  readonly recorder: Recorder;
+  readonly language: Language;
+}
+
+// A new page for each case and an empty storage after it, so that nothing of one stays for the
+// next: no route, no lock, no wait and no stored player.
+async function onNewPage(
+  context: BrowserContext,
+  recorder: Recorder,
+  work: (page: Page) => Promise<void>,
+): Promise<void> {
+  const page = await context.newPage();
+  await work(page);
+  await recorder.findings();
+  for (const one of context.pages()) {
+    await one.unrouteAll({ behavior: "ignoreErrors" });
+    await one.evaluate(() => {
+      // A tab that only held a lock shares the storage as well, and a blank page has none.
+      if (window.location.protocol !== "about:") {
+        window.localStorage.clear();
+      }
+    });
+    await one.goto("about:blank");
+    await one.close();
+  }
+}
+
+interface Arriving {
+  // Which of the recipes of the screen, where there are two ways to it.
+  readonly at?: number;
+  readonly pathway?: Pathway;
+  // After the page was opened and before the way is taken.
+  readonly before?: (parts: Parts) => Promise<void>;
+}
+
+// To a screen by its recipe.
+async function arrive(
+  { page, server, recorder, language }: Scene,
+  screen: ScreenName,
+  { at = 0, pathway, before }: Arriving = {},
+): Promise<Parts> {
+  const recipe = recipes[screen][at] as Recipe;
+  const parts = await prepare(recipe, { page, recorder }, server, language, pathway);
+  await openStored(page, language, parts.list);
+  await before?.(parts);
+  await recipe.reach(parts);
+  await expect(marksIn(language, pathway)[screen](page)).toBeVisible();
+  return parts;
+}
+
+// Another try beside a card that could not be taken away.
+const againControl = (page: Page, language: Language) =>
+  page.getByRole("button", { name: new RegExp(`^${sign("tryAgain", language)}, `) });
+
+// The question is confirmed while the list cannot be written.
+async function failRemoval(page: Page, language: Language): Promise<void> {
+  await refuseLists(page, true);
+  await control(page, "confirm", language).click();
+  await expect(againControl(page, language)).toBeVisible();
+  await refuseLists(page, false);
+}
+
+const made = (server: StepwiseServer, language: Language, count: number) =>
+  makeProfiles(server, ...Array<Language>(count).fill(language));
+const listFor = (profiles: readonly MadeProfile[]) =>
+  listOf(profiles.map((profile) => ({ profile })));
+
+// The avatar and nickname of the player that the next creation of the page makes. The answer holds
+// the ID and a code, which are not read.
+function newcomerOf(page: Page): Promise<Pick<MadeProfile, "nickname" | "avatar">> {
+  return page
+    .waitForResponse(
+      (answer) =>
+        answer.request().method() === "POST" && new URL(answer.url()).pathname === players,
+    )
+    .then(async (answer) => {
+      const { nickname, avatar } = await answer.json();
+      return { nickname, avatar };
+    });
+}
+
+// Makes the stored list one of a newer version.
+const makeNewer = (page: Page) =>
+  page.evaluate(() => {
+    const key = "stepwise.profiles";
+    const text = window.localStorage.getItem(key) as string;
+    window.localStorage.setItem(key, text.replace('"version":1', '"version":2'));
+  });
+
+// Names of cards, as picker.ts makes them.
+const knownCard = (profile: MadeProfile, mark: number, language: Language) =>
+  cardName(cardFace({ kind: "known", looks: profile }, profile), mark, language);
+const unreadCard = (
+  kind: "reading" | "unknown" | "not-readable" | "not-removed",
+  mark: number,
+  language: Language,
+) => cardName(cardFace({ kind }, undefined), mark, language);
+const looksFace = (looks: Pick<MadeProfile, "nickname" | "avatar">) =>
+  cardFace({ kind: "known", looks }, looks);
+
+interface Shown {
+  // The names of the controls, in the order of the page.
+  readonly controls: readonly string[];
+  // The texts and the named pictures that stand outside of controls.
+  readonly texts?: readonly string[];
+  readonly pictures?: readonly string[];
+  // Whether the child has come here by a tap, so that the focus is in the new screen.
+  readonly moved: boolean;
+}
+
+// What stands in the frame for an open profile: avatar, nickname and cue (WR-P2).
+function frameOf(
+  profile: Pick<MadeProfile, "nickname" | "avatar"> | undefined,
+  mark: number,
+  language: Language,
+): { texts: string[]; pictures: string[] } {
+  return {
+    texts: [nicknameWord(profile?.nickname ?? "", language)],
+    pictures: [avatarName(profile?.avatar ?? "", language), cueSign(mark).name[language]],
+  };
+}
+
+function withFrame(
+  profile: Pick<MadeProfile, "nickname" | "avatar"> | undefined,
+  mark: number,
+  language: Language,
+  { controls, texts = [], pictures = [] }: Omit<Shown, "moved">,
+): Shown {
+  const frame = frameOf(profile, mark, language);
+  return {
+    controls,
+    texts: [...frame.texts, ...texts],
+    pictures: [...frame.pictures, ...pictures],
+    moved: true,
+  };
+}
+
+const back = (language: Language) => [sign("back", language)];
+const backAndHome = (language: Language) => [sign("back", language), sign("home", language)];
+
+function startShows(
+  language: Language,
+  cardNames: readonly string[],
+  { notice = false, moved = false, texts = [] as string[] } = {},
+): Shown {
+  return {
+    controls: [
+      ...(notice ? [sign("damagedData", language)] : []),
+      ...cardNames,
+      sign(cardNames.length === 0 ? "play" : "newPlayer", language),
+      sign("enterCode", language),
+      ...languageNames(language),
+    ],
+    texts,
+    moved,
+  };
+}
+
+const pathwayNames = (language: Language) =>
+  pathwayChoices({} as ProfileHandle, { state: "nothing", profiles: [] }, language).map(
+    ({ name }) => name,
+  );
+
+interface State {
+  readonly name: string;
+  // Brings the page into the state and says what stands on it.
+  readonly set: (scene: Scene) => Promise<Shown>;
+}
+
+const fifteen = {
+  explorer: numberedLevels("explorer", 15),
+  builder: numberedLevels("builder", 1),
+};
+const mapPlan: TreePlan = { builder: numberedLevels("builder", 1) };
+
+// The map as the server lists it now.
+async function mapControls(
+  { server, language }: Scene,
+  profile: MadeProfile,
+  pathway: Pathway,
+  more: readonly string[] = [],
+): Promise<string[]> {
+  const listed = await listLevels(server, profile.id(), pathway);
+  return [
+    ...backAndHome(language),
+    ...listed.map((one) => levelFace(one as never, language).name),
+    ...more,
+    sign("settings", language),
+  ];
+}
+
+// Fifteen levels of the youngest pathway, one solved with a star, one without.
+async function fillMap({ server }: Scene, profile: MadeProfile): Promise<void> {
+  await importLevels(server, fifteen);
+  await solveLevel(server, profile.id(), { pathway: "explorer", id: "explorer-1", star: true });
+  await solveLevel(server, profile.id(), { pathway: "explorer", id: "explorer-2", star: false });
+}
+
+const levels = (page: Page) => page.locator("ol").getByRole("button");
+
+function settingsShows(language: Language, more: readonly string[] = []): string[] {
+  return [
+    ...backAndHome(language),
+    sign("showCode", language),
+    sign("enterCode", language),
+    sign("deletePlayer", language),
+    ...languageNames(language),
+    ...more,
+  ];
+}
+
+// The settings, with a language that could not be saved.
+async function failLanguage(
+  scene: Scene,
+  pathway: Pathway,
+): Promise<{ parts: Parts; shown: Shown }> {
+  const { page, language } = scene;
+  const parts = await arrive(scene, "settings", { pathway });
+  await page.route(`**${me}`, (route) =>
+    route.request().method() === "PATCH" ? route.fulfill({ status: 500 }) : route.fallback(),
+  );
+  const other = otherOf(language);
+  await page.getByRole("button", { name: ownNames[other][language], exact: true }).click();
+  await page.getByRole("button", { name: ownNames[language][other], exact: true }).click();
+  const [first] = parts.made as [MadeProfile];
+  const shown = withFrame(first, 1, language, {
+    controls: settingsShows(language, [sign("tryAgain", language)]),
+    texts: [translations.settings.languageNotSaved[language]],
+  });
+  return { parts, shown };
+}
+
+// Back from the warning before the answer for a new code, which is replaced.
+async function leaveCode(
+  scene: Scene,
+  pathway: Pathway,
+  answer: { status: number; json?: object },
+  text: keyof typeof codes,
+): Promise<Shown> {
+  const { page, language } = scene;
+  const parts = await arrive(scene, "show-code", { pathway });
+  const held: Route[] = [];
+  await page.route(`**${newCode}`, (route) => {
+    held.push(route);
+  });
+  await control(page, "confirm", language).click();
+  await expect.poll(() => held.length).toBe(1);
+  await control(page, "back", language).click();
+  await held[0]?.fulfill(answer);
+  const [first] = parts.made as [MadeProfile];
+  return withFrame(first, 1, language, {
+    controls: settingsShows(language),
+    texts: [codes[text][language]],
+  });
+}
+
+function showCodeShows(
+  language: Language,
+  profile: MadeProfile,
+  pathway: Pathway,
+  more: readonly string[] = [],
+): Shown {
+  const isWorded = pathway === "builder";
+  return withFrame(profile, 1, language, {
+    controls: [...back(language), sign("confirm", language)],
+    texts: [...(isWorded ? [codes.warning[language]] : []), ...more],
+    pictures: isWorded ? [] : [sign("oldCodeEnds", language)],
+  });
+}
+
+function codeShows(language: Language, profile: MadeProfile, pathway: Pathway): Shown {
+  const hints = [sign("writeDown", language), sign("worksOnce", language)];
+  return withFrame(profile, 1, language, {
+    controls: back(language),
+    texts: pathway === "builder" ? hints : [],
+    pictures: pathway === "builder" ? [] : hints,
+  });
+}
+
+function deleteShows(
+  language: Language,
+  profile: MadeProfile,
+  pathway: Pathway,
+  more: readonly string[] = [],
+): Shown {
+  const isWorded = pathway === "builder";
+  return withFrame(profile, 1, language, {
+    controls: [...back(language), sign("confirm", language)],
+    texts: [...(isWorded ? [deletion.question[language]] : []), ...more],
+    pictures: isWorded ? [] : [sign("deletePlayer", language), sign("progressLost", language)],
+  });
+}
+
+// A delete that does not happen, by a replaced answer.
+async function failDelete(
+  scene: Scene,
+  pathway: Pathway,
+  answer: { status: number; json?: object; headers?: Record<string, string> },
+  text: "notDeleted" | "notKnown",
+): Promise<Shown> {
+  const { page, language } = scene;
+  const parts = await arrive(scene, "deletion", { pathway });
+  await page.route(`**${me}`, (route) =>
+    route.request().method() === "DELETE" ? route.fulfill(answer) : route.fallback(),
+  );
+  await control(page, "confirm", language).click();
+  const [first] = parts.made as [MadeProfile];
+  return deleteShows(language, first, pathway, [deletion[text][language]]);
+}
+
+function entryShows(language: Language, ways: readonly string[]): string[] {
+  return [...ways, ...keyNames, sign("erase", language), sign("send", language)];
+}
+
+const startStates: readonly State[] = [
+  {
+    name: "a first visit",
+    async set({ page, language }) {
+      await openStored(page, language);
+      return startShows(language, []);
+    },
+  },
+  {
+    name: "one player",
+    async set({ page, server, language }) {
+      const own = await made(server, language, 1);
+      await openStored(page, language, listFor(own));
+      return startShows(language, [knownCard(own[0] as MadeProfile, 1, language)]);
+    },
+  },
+  {
+    name: "four players",
+    async set({ page, server, language }) {
+      const own = await made(server, language, 4);
+      await openStored(page, language, listFor(own));
+      return startShows(
+        language,
+        own.map((one, at) => knownCard(one, at + 1, language)),
+      );
+    },
+  },
+  {
+    name: "seven players, the last with a mark written as a number",
+    async set({ page, server, language }) {
+      const own = await made(server, language, 7);
+      const marks = [1, 2, 3, 4, 5, 6, 12];
+      await openStored(
+        page,
+        language,
+        listOf(own.map((profile, at) => ({ profile, mark: marks[at] as number }))),
+      );
+      return startShows(
+        language,
+        own.map((one, at) => knownCard(one, marks[at] as number, language)),
+      );
+    },
+  },
+  {
+    name: "two players whose cards are still being read",
+    async set({ page, server, language }) {
+      const own = await made(server, language, 2);
+      for (const profile of own) {
+        await silenceReadings(page, profile);
+      }
+      await openStored(page, language, listFor(own));
+      return startShows(
+        language,
+        own.map((_, at) => unreadCard("reading", at + 1, language)),
+      );
+    },
+  },
+  {
+    name: "a card of a player that the server does not know",
+    async set({ page, server, language }) {
+      const own = await made(server, language, 2);
+      await deleteOnServer(server, own[0] as MadeProfile);
+      await openStored(page, language, listFor(own));
+      return startShows(language, [
+        unreadCard("unknown", 1, language),
+        knownCard(own[1] as MadeProfile, 2, language),
+      ]);
+    },
+  },
+  {
+    name: "a card that cannot be read now (replaced answer)",
+    async set({ page, server, language }) {
+      const own = await made(server, language, 2);
+      await page.route(`**${me}`, async (route) => {
+        const authorization = await route.request().headerValue("authorization");
+        const isFirst = authorization === `Bearer ${(own[0] as MadeProfile).id()}`;
+        await (isFirst ? route.fulfill({ status: 500 }) : route.fallback());
+      });
+      await openStored(page, language, listFor(own));
+      return startShows(language, [
+        unreadCard("not-readable", 1, language),
+        knownCard(own[1] as MadeProfile, 2, language),
+      ]);
+    },
+  },
+  {
+    name: "a card that could not be taken away",
+    async set(scene) {
+      const { page, language } = scene;
+      const parts = await arrive(scene, "card-removal");
+      await failRemoval(page, language);
+      const face = cardFace({ kind: "not-removed" }, undefined);
+      return startShows(
+        language,
+        [
+          unreadCard("not-removed", 1, language),
+          removeAgainName(face, 1, language),
+          knownCard(parts.made[1] as MadeProfile, 2, language),
+        ],
+        { moved: true },
+      );
+    },
+  },
+  {
+    name: "a player that is not saved",
+    async set(scene) {
+      const { page, language } = scene;
+      const newcomer = newcomerOf(page);
+      const parts = await arrive(scene, "not-saved");
+      const looks = await newcomer;
+      await control(page, "back", language).click();
+      return startShows(
+        language,
+        [
+          knownCard(parts.made[0] as MadeProfile, 1, language),
+          knownCard(parts.made[1] as MadeProfile, 2, language),
+          cardName(looksFace(looks), 3, language),
+          notSavedName(looksFace(looks), 3, language),
+        ],
+        { moved: true },
+      );
+    },
+  },
+  {
+    name: "a notice of data that cannot be read",
+    async set({ page, server, language }) {
+      const own = await made(server, language, 1);
+      await openStored(page, language, listFor(own).replace("]}", ',{"id":"zz"}]}'));
+      return startShows(language, [knownCard(own[0] as MadeProfile, 1, language)], {
+        notice: true,
+      });
+    },
+  },
+  {
+    name: "the message of a creation that did not work (replaced answer)",
+    async set({ page, language }) {
+      await openStored(page, language);
+      await page.route(`**${players}`, (route) => route.fulfill({ status: 500 }));
+      await control(page, "play", language).click();
+      return startShows(language, [], { texts: [translations.errors.general[language]] });
+    },
+  },
+  {
+    name: "the message of the limit, while the control rests (replaced answer)",
+    async set({ page, language }) {
+      await openStored(page, language);
+      await page.route(`**${players}`, (route) =>
+        route.fulfill({
+          status: 429,
+          headers: { "Retry-After": "600" },
+          json: { error: { code: "rate_limited", limit: "profile_create_ip" } },
+        }),
+      );
+      await control(page, "play", language).click();
+      return startShows(language, [], { texts: [translations.errors.rateLimited[language]] });
+    },
+  },
+];
+
+const states: Readonly<Record<ScreenName, readonly State[]>> = {
+  start: startStates,
+  "card-removal": [
+    {
+      name: "the server does not know the player",
+      async set(scene) {
+        const { language } = scene;
+        await arrive(scene, "card-removal");
+        return withFrame(undefined, 1, language, {
+          controls: [...back(language), sign("confirm", language)],
+          texts: [cardWords.removeUnknown[language]],
+        });
+      },
+    },
+    {
+      name: "the card could not be taken away before",
+      async set(scene) {
+        const { page, language } = scene;
+        await arrive(scene, "card-removal");
+        await failRemoval(page, language);
+        await card(page, 0).click();
+        return withFrame(undefined, 1, language, {
+          controls: [...back(language), sign("confirm", language)],
+          texts: [cardWords.removeDeleted[language]],
+        });
+      },
+    },
+  ],
+  "full-browser": [
+    {
+      name: "from the start screen",
+      async set(scene) {
+        const { language } = scene;
+        await arrive(scene, "full-browser");
+        return {
+          controls: back(language),
+          texts: [explanations.full[language]],
+          moved: true,
+        };
+      },
+    },
+    {
+      name: "from the settings",
+      async set(scene) {
+        const { language } = scene;
+        const parts = await arrive(scene, "full-browser", { at: 1 });
+        return withFrame(parts.made[0], 1, language, {
+          controls: back(language),
+          texts: [explanations.full[language]],
+        });
+      },
+    },
+  ],
+  "no-storage": [
+    {
+      name: "explained",
+      async set(scene) {
+        const { language } = scene;
+        await arrive(scene, "no-storage");
+        return {
+          controls: back(language),
+          texts: [explanations.noStorage[language]],
+          moved: true,
+        };
+      },
+    },
+  ],
+  "newer-data": [
+    {
+      name: "every player stored",
+      async set(scene) {
+        const { language } = scene;
+        await arrive(scene, "newer-data");
+        return {
+          controls: [...back(language), sign("reload", language), sign("goOn", language)],
+          texts: [explanations.newer[language]],
+          moved: true,
+        };
+      },
+    },
+    {
+      name: "a player in memory only",
+      async set(scene) {
+        const { page, language } = scene;
+        await arrive(scene, "not-saved");
+        await control(page, "back", language).click();
+        await refuseLists(page, false);
+        await makeNewer(page);
+        await control(page, "newPlayer", language).click();
+        return {
+          controls: [...back(language), sign("goOn", language)],
+          texts: [explanations.newerAndNotSaved[language]],
+          moved: true,
+        };
+      },
+    },
+  ],
+  "damaged-data": [
+    {
+      name: "explained",
+      async set(scene) {
+        const { language } = scene;
+        await arrive(scene, "damaged-data");
+        return {
+          controls: back(language),
+          texts: [explanations.damaged[language]],
+          moved: true,
+        };
+      },
+    },
+  ],
+  "not-saved": [
+    {
+      name: "another try to save",
+      async set(scene) {
+        const { page, language } = scene;
+        const newcomer = newcomerOf(page);
+        await arrive(scene, "not-saved");
+        return withFrame(await newcomer, 3, language, {
+          controls: [...back(language), sign("tryAgain", language)],
+          texts: [explanations.notSaved[language]],
+        });
+      },
+    },
+    {
+      name: "a newer list",
+      async set(scene) {
+        const { page, language } = scene;
+        const newcomer = newcomerOf(page);
+        await arrive(scene, "not-saved");
+        const looks = await newcomer;
+        await control(page, "back", language).click();
+        await refuseLists(page, false);
+        await makeNewer(page);
+        await page
+          .getByRole("button", { name: notSavedName(looksFace(looks), 3, language), exact: true })
+          .click();
+        return withFrame(looks, 3, language, {
+          controls: [...back(language), sign("goOn", language)],
+          texts: [explanations.notSavedForNewer[language]],
+        });
+      },
+    },
+  ],
+  pathway: [
+    {
+      name: "none chosen",
+      async set(scene) {
+        const { language } = scene;
+        const parts = await arrive(scene, "pathway");
+        return withFrame(parts.made[0], 1, language, {
+          controls: [...back(language), ...pathwayNames(language)],
+        });
+      },
+    },
+    {
+      name: "the last one marked",
+      async set({ page, server, language }) {
+        const own = await made(server, language, 1);
+        await openStored(
+          page,
+          language,
+          listOf([{ profile: own[0] as MadeProfile, pathway: "builder" }]),
+        );
+        await card(page, 0).click();
+        return withFrame(own[0], 1, language, {
+          controls: [...back(language), ...pathwayNames(language)],
+        });
+      },
+    },
+  ],
+  map: [
+    {
+      name: "the older pathway with one level",
+      async set(scene) {
+        const { language } = scene;
+        const parts = await arrive(scene, "map", { pathway: "builder" });
+        const [first] = parts.made as [MadeProfile];
+        return withFrame(first, 1, language, {
+          controls: await mapControls(scene, first, "builder"),
+        });
+      },
+    },
+    {
+      name: "a pathway without a level",
+      async set(scene) {
+        const { language } = scene;
+        const parts = await arrive(scene, "map");
+        const [first] = parts.made as [MadeProfile];
+        return withFrame(first, 1, language, {
+          controls: await mapControls(scene, first, "explorer"),
+          texts: [sign("noLevels", language)],
+        });
+      },
+    },
+    {
+      name: "15 levels, solved with and without a star, open and locked",
+      async set(scene) {
+        const { language } = scene;
+        const parts = await arrive(scene, "map", {
+          before: ({ made: own }) => fillMap(scene, own[0] as MadeProfile),
+        });
+        const [first] = parts.made as [MadeProfile];
+        const controls = await mapControls(scene, first, "explorer");
+        expect(controls).toHaveLength(18);
+        return withFrame(first, 1, language, { controls });
+      },
+    },
+    {
+      name: "a tap on a locked level",
+      async set(scene) {
+        const { page, language } = scene;
+        const parts = await arrive(scene, "map", {
+          before: ({ made: own }) => fillMap(scene, own[0] as MadeProfile),
+        });
+        await levels(page).nth(4).click();
+        const [first] = parts.made as [MadeProfile];
+        return withFrame(first, 1, language, {
+          controls: await mapControls(scene, first, "explorer"),
+          texts: [translations.map.locked[language]],
+        });
+      },
+    },
+    {
+      name: "the levels could not be read (replaced answer)",
+      async set(scene) {
+        const { page, language } = scene;
+        const parts = await arrive(scene, "map", {
+          before: async () => {
+            await page.route("**/api/v1/pathways/*/levels", (route) =>
+              route.fulfill({ status: 500 }),
+            );
+          },
+        });
+        const [first] = parts.made as [MadeProfile];
+        return withFrame(first, 1, language, {
+          controls: [
+            ...backAndHome(language),
+            sign("tryAgain", language),
+            sign("settings", language),
+          ],
+          texts: [translations.errors.general[language]],
+        });
+      },
+    },
+  ],
+  level: [
+    {
+      name: "the placeholder of a level",
+      async set(scene) {
+        const { language } = scene;
+        const parts = await arrive(scene, "level");
+        return withFrame(parts.made[0], 1, language, {
+          controls: back(language),
+          texts: ["1"],
+        });
+      },
+    },
+  ],
+  settings: [
+    ...(["explorer", "builder"] as const).map(
+      (pathway): State => ({
+        name: `the ${pathway} pathway`,
+        async set(scene) {
+          const { language } = scene;
+          const parts = await arrive(scene, "settings", { pathway });
+          return withFrame(parts.made[0], 1, language, { controls: settingsShows(language) });
+        },
+      }),
+    ),
+    ...(["explorer", "builder"] as const).map(
+      (pathway): State => ({
+        name: `the language not saved, ${pathway} (replaced answers)`,
+        set: async (scene) => (await failLanguage(scene, pathway)).shown,
+      }),
+    ),
+    ...(["explorer", "builder"] as const).flatMap((pathway): State[] => [
+      {
+        name: `the notice of a lost code, ${pathway} (replaced answer)`,
+        set: (scene) => leaveCode(scene, pathway, { status: 500 }, "lost"),
+      },
+      {
+        name: `the notice of a code not shown, ${pathway} (replaced answer)`,
+        set: (scene) =>
+          leaveCode(scene, pathway, { status: 200, json: { recovery_code: "WMWMWM" } }, "notShown"),
+      },
+    ]),
+  ],
+  "show-code": [
+    ...(["explorer", "builder"] as const).map(
+      (pathway): State => ({
+        name: `the warning, ${pathway}`,
+        async set(scene) {
+          const { language } = scene;
+          const parts = await arrive(scene, "show-code", { pathway });
+          return showCodeShows(language, parts.made[0] as MadeProfile, pathway);
+        },
+      }),
+    ),
+    ...(["explorer", "builder"] as const).map(
+      (pathway): State => ({
+        name: `the warning with the message of a lost answer, ${pathway} (replaced answer)`,
+        async set(scene) {
+          const { page, language } = scene;
+          const parts = await arrive(scene, "show-code", { pathway });
+          await page.route(`**${newCode}`, (route) => route.fulfill({ status: 500 }));
+          await control(page, "confirm", language).click();
+          return showCodeShows(language, parts.made[0] as MadeProfile, pathway, [
+            codes.lost[language],
+          ]);
+        },
+      }),
+    ),
+  ],
+  code: (["explorer", "builder"] as const).map(
+    (pathway): State => ({
+      name: `the code, ${pathway}`,
+      async set(scene) {
+        const { language } = scene;
+        const parts = await arrive(scene, "code", { pathway });
+        return codeShows(language, parts.made[0] as MadeProfile, pathway);
+      },
+    }),
+  ),
+  deletion: [
+    ...(["explorer", "builder"] as const).map(
+      (pathway): State => ({
+        name: `the question, ${pathway}`,
+        async set(scene) {
+          const { language } = scene;
+          const parts = await arrive(scene, "deletion", { pathway });
+          return deleteShows(language, parts.made[0] as MadeProfile, pathway);
+        },
+      }),
+    ),
+    {
+      name: "after a try whose end is not known, builder (replaced answer)",
+      set: (scene) => failDelete(scene, "builder", { status: 500 }, "notKnown"),
+    },
+    {
+      name: "after a try that was refused, explorer (replaced answer)",
+      set: (scene) =>
+        failDelete(
+          scene,
+          "explorer",
+          {
+            status: 429,
+            headers: { "Retry-After": "1" },
+            json: { error: { code: "rate_limited", limit: "profile_create_ip" } },
+          },
+          "notDeleted",
+        ),
+    },
+  ],
+  "code-entry": [
+    {
+      name: "from the start screen, nothing entered",
+      async set(scene) {
+        const { language } = scene;
+        await arrive(scene, "code-entry");
+        return { controls: entryShows(language, back(language)), moved: true };
+      },
+    },
+    ...(["explorer", "builder"] as const).map(
+      (pathway): State => ({
+        name: `from the settings, ${pathway}, six entered`,
+        async set(scene) {
+          const { page, language } = scene;
+          const parts = await arrive(scene, "code-entry", { at: 1, pathway });
+          await typeCode(page, () => "WMWMWM");
+          return withFrame(parts.made[0], 1, language, {
+            controls: entryShows(language, backAndHome(language)),
+          });
+        },
+      }),
+    ),
+    {
+      name: "a code that did not work, builder (replaced answer)",
+      async set(scene) {
+        const { page, language } = scene;
+        const parts = await arrive(scene, "code-entry", { at: 1, pathway: "builder" });
+        await page.route(`**${recoverPath}`, (route) =>
+          route.fulfill({ status: 404, json: { error: { code: "recovery_failed" } } }),
+        );
+        await typeCode(page, () => "WMWMWM");
+        await control(page, "send", language).click();
+        return withFrame(parts.made[0], 1, language, {
+          controls: entryShows(language, backAndHome(language)),
+          texts: [translations.errors.recoveryFailed[language]],
+        });
+      },
+    },
+  ],
+  "general-error": [
+    {
+      name: "after a fault",
+      async set(scene) {
+        const { language } = scene;
+        await arrive(scene, "general-error");
+        return {
+          controls: back(language),
+          texts: [translations.errors.general[language]],
+          moved: true,
+        };
+      },
+    },
+  ],
+};
+
+// What stands on the page. A picture and a text count only when they are seen.
+const readScreen = (page: Page) =>
+  page.evaluate(() => {
+    const main = document.querySelector("main") ?? document.body;
+    const isSeen = (element: Element) => {
+      const { width, height } = element.getBoundingClientRect();
+      return width > 0 && height > 0;
+    };
+    const buttons = [...document.querySelectorAll("button")];
+    const controls = buttons.map((one) => one.getAttribute("aria-label") ?? "");
+    // The hourglass is not the picture of a control.
+    const unpictured = controls.filter(
+      (_, at) =>
+        ![...(buttons[at]?.querySelectorAll("img") ?? [])].some(
+          (one) => isSeen(one) && !one.src.includes("/waiting-"),
+        ),
+    );
+    const texts: string[] = [];
+    // Texts outside of controls that have no picture beside them.
+    const bare: string[] = [];
+    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const words = node.textContent?.trim() ?? "";
+      const holder = node.parentElement;
+      const isCode = holder?.closest("button, [translate='no']") !== null;
+      if (words === "" || holder === null || isCode || !isSeen(holder)) {
+        continue;
+      }
+      texts.push(words);
+      const beside = [holder, holder.parentElement].some((around) =>
+        [...(around?.querySelectorAll("img") ?? [])].some(
+          (one) => one.closest("button") === null && isSeen(one),
+        ),
+      );
+      if (!beside) {
+        bare.push(words);
+      }
+    }
+    const pictures = [...main.querySelectorAll("img")]
+      .filter((one) => one.closest("button") === null && one.alt !== "")
+      .map((one) => one.alt);
+    const groups = [...main.querySelectorAll("fieldset")].map(
+      (one) => one.getAttribute("aria-label") ?? "",
+    );
+    // It has no words, so it stands for the group of the two languages (WR-L8).
+    const globes = [...main.querySelectorAll("fieldset > img[src*='/languages-']")];
+    return {
+      controls,
+      texts: texts.sort(),
+      pictures: pictures.sort(),
+      groups,
+      globes: globes.filter(isSeen).length,
+      bare,
+      unpictured,
+    };
+  });
+
+function expectedOf({ controls, texts = [], pictures = [] }: Shown, language: Language) {
+  const names = languageNames(language);
+  const hasSwitch = names.some((one) => controls.includes(one));
+  return {
+    controls: [...controls],
+    texts: [...texts].sort(),
+    pictures: [...pictures].sort(),
+    groups: hasSwitch ? [sign("languages", language)] : [],
+    globes: hasSwitch ? 1 : 0,
+    bare: [],
+    // A key is its characters and a language is its own name (WR-R2, WR-L8). Nothing else.
+    unpictured: controls.filter((one) => keyNames.includes(one) || names.includes(one)),
+  };
+}
+
+// What is wrong at the size of the window, one line for each finding.
+const faultsOfSize = (page: Page) =>
+  page.evaluate(async () => {
+    await Promise.all([...document.images].map((one) => one.decode().catch(() => undefined)));
+    const faults: string[] = [];
+    const { scrollWidth, clientWidth } = document.documentElement;
+    if (scrollWidth > clientWidth) {
+      faults.push(`the page is ${scrollWidth - clientWidth} wider than the window`);
+    }
+    for (const element of document.querySelectorAll("#root *")) {
+      const { left, right, width } = element.getBoundingClientRect();
+      if (width > 0 && (left < -0.5 || right > clientWidth + 0.5)) {
+        faults.push(`${element.tagName} from ${left} to ${right}`);
+      }
+    }
+    for (const picture of document.images) {
+      if (picture.naturalWidth === 0) {
+        faults.push(`a picture that is not there: ${picture.src}`);
+      }
+    }
+    for (const control of document.querySelectorAll("button")) {
+      // What can be tapped is what the window shows.
+      control.scrollIntoView({ block: "center", inline: "center" });
+      const { left, top, width, height } = control.getBoundingClientRect();
+      const name = control.getAttribute("aria-label");
+      if (width < 48 || height < 48) {
+        faults.push(`${name}: ${width} by ${height}`);
+      }
+      // What reacts to a tap at the edges and toward the corners of 48 by 48 around the middle.
+      const [x, y] = [left + width / 2, top + height / 2];
+      for (const [dx, dy] of [
+        [0, 0],
+        [-23.5, 0],
+        [23.5, 0],
+        [0, -23.5],
+        [0, 23.5],
+        [-16, -16],
+        [16, -16],
+        [-16, 16],
+        [16, 16],
+      ] as const) {
+        if (document.elementFromPoint(x + dx, y + dy)?.closest("button") !== control) {
+          faults.push(`${name}: no control at ${dx}, ${dy}`);
+        }
+      }
+    }
+    window.scrollTo(0, 0);
+    return faults;
+  });
+
+// The line that shows where the keyboard is, at every control in the order of the page.
+async function faultsOfKeyboard(page: Page): Promise<string[]> {
+  const count = await page.getByRole("button").count();
+  // Tab goes on from the frame, which is before the first control.
+  await page.evaluate(() => document.querySelector("main")?.focus({ preventScroll: true }));
+  const faults: string[] = [];
+  for (let at = 0; at < count; at += 1) {
+    await page.keyboard.press("Tab");
+    const fault = await page.evaluate((place) => {
+      const button = document.querySelectorAll("button")[place] as HTMLButtonElement;
+      const name = button.getAttribute("aria-label");
+      if (document.activeElement !== button) {
+        return `Tab does not reach ${name}`;
+      }
+      const { outlineStyle, outlineWidth, outlineColor } = getComputedStyle(button);
+      const isSeen =
+        outlineStyle !== "none" &&
+        Number.parseFloat(outlineWidth) >= 3 &&
+        !outlineColor.endsWith(", 0)");
+      return isSeen ? "" : `no line at ${name}`;
+    }, at);
+    if (fault !== "") {
+      faults.push(fault);
+    }
+  }
+  return faults;
+}
+
+const isFocusInScreen = (page: Page) =>
+  page.evaluate(() => document.querySelector("main")?.contains(document.activeElement) === true);
+
+for (const screen of screenNames) {
+  test.describe(() => {
+    test.use({ plan: screen === "map" ? mapPlan : undefined });
+
+    for (const language of languages) {
+      test(`every screen: ${screen}, in ${language}: in every state and at three sizes each control reacts on 48 by 48, with the name and the picture of the file, nothing is wider than the window, each message has a picture, and the keyboard shows where it is`, async ({
+        context,
+        server,
+        recorder,
+      }) => {
+        const faults: string[] = [];
+        let controls = 0;
+        for (const state of states[screen]) {
+          await onNewPage(context, recorder, async (page) => {
+            await page.setViewportSize(laptop);
+            const shown = await state.set({ page, server, recorder, language });
+            await expect
+              .poll(() => readScreen(page), `${state.name}: what stands on it`)
+              .toEqual(expectedOf(shown, language));
+            for (const [at, name] of shown.controls.entries()) {
+              await expect(page.getByRole("button").nth(at)).toHaveAccessibleName(name);
+            }
+            if (shown.moved) {
+              expect(await isFocusInScreen(page), `${state.name}: focus`).toBe(true);
+            }
+            for (const { size, width, height } of sizes) {
+              await page.setViewportSize({ width, height });
+              for (const fault of await faultsOfSize(page)) {
+                faults.push(`${state.name}, ${size}: ${fault}`);
+              }
+            }
+            for (const fault of await faultsOfKeyboard(page)) {
+              faults.push(`${state.name}: ${fault}`);
+            }
+            controls += shown.controls.length;
+          });
+        }
+        expect(faults).toEqual([]);
+        test.info().annotations.push({
+          type: "measured",
+          description: `${states[screen].length} states, ${controls} controls, ${sizes.length} sizes`,
+        });
+      });
+    }
+  });
+}
+
+for (const screen of screenNames) {
+  test(`every screen: ${screen} has a way to it, a state that is measured and an action`, () => {
+    expect([
+      recipes[screen]?.length,
+      states[screen]?.length,
+      actions[screen]?.length,
+    ]).not.toContain(0);
+    expect([recipes[screen], states[screen], actions[screen]]).not.toContain(undefined);
+  });
+}
+
+interface Tap {
+  readonly target: Locator;
+  // What one tap on it has to do.
+  readonly check: () => Promise<void>;
+}
+
+interface Action {
+  readonly name: string;
+  // Brings the page to the control.
+  readonly set: (scene: Scene) => Promise<readonly Tap[]>;
+}
+
+// Another screen is shown, and the focus is in it (WR-A5).
+async function movedTo(
+  { page, language }: Scene,
+  screen: ScreenName,
+  pathway?: Pathway,
+): Promise<void> {
+  await expect(marksIn(language, pathway)[screen](page)).toBeVisible();
+  await expect(page.getByRole("main")).toBeFocused();
+}
+
+const one = (target: Locator, check: () => Promise<void>): readonly Tap[] => [{ target, check }];
+
+const sent = ({ recorder }: Scene, method: string, path: string) =>
+  recorder.sent(method, path).length;
+
+const storedCount = async (page: Page) =>
+  (JSON.parse((await storedList(page)) ?? '{"profiles":[]}') as { profiles: unknown[] }).profiles
+    .length;
+
+const languageControl = (page: Page, of: Language, shown: Language) =>
+  page.getByRole("button", { name: ownNames[of][shown], exact: true });
+
+// One tap on a control of the screen that leads to another one.
+function leads(
+  name: string,
+  from: ScreenName,
+  target: (scene: Scene) => Locator,
+  to: ScreenName,
+  arriving: Arriving = {},
+): Action {
+  return {
+    name,
+    async set(scene) {
+      await arrive(scene, from, arriving);
+      return one(target(scene), () => movedTo(scene, to));
+    },
+  };
+}
+
+const the =
+  (name: PictureName) =>
+  ({ page, language }: Scene) =>
+    control(page, name, language);
+
+async function startWith(scene: Scene, count: number): Promise<readonly MadeProfile[]> {
+  const own = await made(scene.server, scene.language, count);
+  await openStored(scene.page, scene.language, count === 0 ? undefined : listFor(own));
+  return own;
+}
+
+const startActions: readonly Action[] = [
+  {
+    name: "Play creates a player",
+    async set(scene) {
+      await startWith(scene, 0);
+      const before = sent(scene, "POST", players);
+      return one(control(scene.page, "play", scene.language), async () => {
+        await movedTo(scene, "pathway");
+        expect(sent(scene, "POST", players) - before).toBe(1);
+      });
+    },
+  },
+  {
+    name: "enter a code, on a first visit",
+    async set(scene) {
+      await startWith(scene, 0);
+      return one(control(scene.page, "enterCode", scene.language), () =>
+        movedTo(scene, "code-entry"),
+      );
+    },
+  },
+  {
+    name: "the two languages",
+    async set(scene) {
+      const { page, language } = scene;
+      await startWith(scene, 0);
+      const other = otherOf(language);
+      const speaks = async (wanted: Language) => {
+        await expect(page.locator("html")).toHaveAttribute("lang", wanted);
+        await expect(control(page, "play", wanted)).toBeVisible();
+      };
+      return [
+        { target: languageControl(page, other, language), check: () => speaks(other) },
+        { target: languageControl(page, language, other), check: () => speaks(language) },
+      ];
+    },
+  },
+  {
+    name: "a card opens its player",
+    async set(scene) {
+      await startWith(scene, 2);
+      return one(card(scene.page, 1), async () => {
+        await movedTo(scene, "pathway");
+        await expect(
+          scene.page.getByRole("img", { name: cueSign(2).name[scene.language], exact: true }),
+        ).toBeVisible();
+      });
+    },
+  },
+  {
+    name: "new player",
+    async set(scene) {
+      await startWith(scene, 2);
+      return one(control(scene.page, "newPlayer", scene.language), async () => {
+        await movedTo(scene, "pathway");
+        expect(await storedCount(scene.page)).toBe(3);
+      });
+    },
+  },
+  leads("enter a code, with players", "start", the("enterCode"), "code-entry"),
+  {
+    name: "the notice of unreadable data opens its explanation",
+    async set(scene) {
+      const { page, server, language } = scene;
+      const own = await made(server, language, 1);
+      await openStored(page, language, listFor(own).replace("]}", ',{"id":"zz"}]}'));
+      return one(control(page, "damagedData", language), () => movedTo(scene, "damaged-data"));
+    },
+  },
+  {
+    name: "a card that cannot be read is read again (replaced answer)",
+    async set(scene) {
+      const { page, server, language } = scene;
+      const own = await made(server, language, 1);
+      let failures = 0;
+      await page.route(`**${me}`, async (route) => {
+        failures += 1;
+        await (failures === 1 ? route.fulfill({ status: 500 }) : route.fallback());
+      });
+      await openStored(page, language, listFor(own));
+      await expect(card(page, 0)).toHaveAccessibleName(unreadCard("not-readable", 1, language));
+      return one(card(page, 0), async () => {
+        await expect(card(page, 0)).toHaveAccessibleName(
+          knownCard(own[0] as MadeProfile, 1, language),
+        );
+      });
+    },
+  },
+  {
+    name: "a card of a player that is not known asks before it goes",
+    async set(scene) {
+      const { page, server, language } = scene;
+      const own = await made(server, language, 1);
+      await deleteOnServer(server, own[0] as MadeProfile);
+      await openStored(page, language, listFor(own));
+      await expect(card(page, 0)).toHaveAccessibleName(unreadCard("unknown", 1, language));
+      return one(card(page, 0), () => movedTo(scene, "card-removal"));
+    },
+  },
+  {
+    name: "another try beside a card takes it away",
+    async set(scene) {
+      const { page, language } = scene;
+      await arrive(scene, "card-removal");
+      await failRemoval(page, language);
+      const again = againControl(page, language);
+      return one(again, async () => {
+        await expect(cards(page)).toHaveCount(1);
+      });
+    },
+  },
+  {
+    name: "the control of a player that is not saved",
+    async set(scene) {
+      const { page, language } = scene;
+      await arrive(scene, "not-saved");
+      await control(page, "back", language).click();
+      const unsaved = page.getByRole("button", {
+        name: new RegExp(`^${sign("notSaved", language)}, `),
+      });
+      return one(unsaved, () => movedTo(scene, "not-saved"));
+    },
+  },
+  {
+    name: "new player with four stored",
+    async set(scene) {
+      await startWith(scene, 4);
+      return one(control(scene.page, "newPlayer", scene.language), () =>
+        movedTo(scene, "full-browser"),
+      );
+    },
+  },
+  {
+    name: "enter a code with four stored",
+    async set(scene) {
+      await startWith(scene, 4);
+      return one(control(scene.page, "enterCode", scene.language), () =>
+        movedTo(scene, "full-browser"),
+      );
+    },
+  },
+];
+
+const actions: Readonly<Record<ScreenName, readonly Action[]>> = {
+  start: startActions,
+  "card-removal": [
+    {
+      name: "back",
+      async set(scene) {
+        await arrive(scene, "card-removal");
+        return one(control(scene.page, "back", scene.language), async () => {
+          await movedTo(scene, "start");
+          await expect(cards(scene.page)).toHaveCount(2);
+        });
+      },
+    },
+    {
+      name: "confirm",
+      async set(scene) {
+        await arrive(scene, "card-removal");
+        return one(control(scene.page, "confirm", scene.language), async () => {
+          await movedTo(scene, "start");
+          await expect(cards(scene.page)).toHaveCount(1);
+        });
+      },
+    },
+  ],
+  "full-browser": [
+    leads("back, opened from the start screen", "full-browser", the("back"), "start"),
+    leads("back, opened from the settings", "full-browser", the("back"), "start", { at: 1 }),
+  ],
+  "no-storage": [leads("back", "no-storage", the("back"), "start")],
+  "newer-data": [
+    leads("back", "newer-data", the("back"), "start"),
+    {
+      name: "open the page again",
+      async set(scene) {
+        await arrive(scene, "newer-data");
+        await scene.page.evaluate(() => Reflect.set(window, "isSame", true));
+        return one(control(scene.page, "reload", scene.language), async () => {
+          await expect(marksIn(scene.language).start(scene.page)).toBeVisible();
+          expect(await scene.page.evaluate(() => Reflect.get(window, "isSame"))).toBeUndefined();
+        });
+      },
+    },
+    {
+      name: "go on",
+      async set(scene) {
+        await arrive(scene, "newer-data");
+        return one(control(scene.page, "goOn", scene.language), async () => {
+          await movedTo(scene, "start");
+          expect(
+            await scene.page.evaluate(() =>
+              window.localStorage.getItem("stepwise.profiles")?.includes('"version":1'),
+            ),
+          ).toBe(true);
+        });
+      },
+    },
+  ],
+  "damaged-data": [leads("back", "damaged-data", the("back"), "start")],
+  "not-saved": [
+    leads("back", "not-saved", the("back"), "start"),
+    {
+      name: "try again",
+      async set(scene) {
+        await arrive(scene, "not-saved");
+        await refuseLists(scene.page, false);
+        return one(control(scene.page, "tryAgain", scene.language), async () => {
+          await movedTo(scene, "pathway");
+          expect(await storedCount(scene.page)).toBe(3);
+        });
+      },
+    },
+    {
+      name: "go on, over a newer list",
+      async set(scene) {
+        const { page, language } = scene;
+        await arrive(scene, "not-saved");
+        await control(page, "back", language).click();
+        await refuseLists(page, false);
+        await makeNewer(page);
+        await page
+          .getByRole("button", { name: new RegExp(`^${sign("notSaved", language)}, `) })
+          .click();
+        return one(control(page, "goOn", language), async () => {
+          await movedTo(scene, "pathway");
+          expect(await storedCount(page)).toBe(3);
+        });
+      },
+    },
+  ],
+  pathway: [
+    leads("back", "pathway", the("back"), "start"),
+    ...(["explorer", "builder"] as const).map((pathway) =>
+      leads(pathway, "pathway", ({ page, language }) => choice(page, language, pathway), "map"),
+    ),
+  ],
+  map: [
+    leads("back", "map", the("back"), "pathway"),
+    leads("home", "map", the("home"), "start"),
+    leads("settings", "map", the("settings"), "settings"),
+    ...[
+      { name: "a solved level", at: 0 },
+      { name: "an open level", at: 1 },
+    ].map(
+      ({ name, at }): Action => ({
+        name,
+        async set(scene) {
+          await arrive(scene, "map", {
+            before: ({ made: own }) =>
+              solveLevel(scene.server, (own[0] as MadeProfile).id(), {
+                pathway: "explorer",
+                id: "explorer-1",
+                star: true,
+              }),
+          });
+          return one(levels(scene.page).nth(at), async () => {
+            await expect(
+              scene.page.locator("main p", { hasText: new RegExp(`^${at + 1}$`) }),
+            ).toBeVisible();
+            await expect(scene.page.getByRole("main")).toBeFocused();
+          });
+        },
+      }),
+    ),
+    {
+      name: "a locked level",
+      async set(scene) {
+        await arrive(scene, "map");
+        return one(levels(scene.page).nth(2), async () => {
+          await expect(
+            scene.page.getByText(translations.map.locked[scene.language], { exact: true }),
+          ).toBeVisible();
+          await expect(marksIn(scene.language).map(scene.page)).toBeVisible();
+        });
+      },
+    },
+    {
+      name: "try again, after a reading that failed (replaced answer)",
+      async set(scene) {
+        const { page, language } = scene;
+        let readings = 0;
+        await arrive(scene, "map", {
+          before: async () => {
+            await page.route("**/api/v1/pathways/*/levels", async (route) => {
+              readings += 1;
+              await (readings === 1 ? route.fulfill({ status: 500 }) : route.fallback());
+            });
+          },
+        });
+        return one(control(page, "tryAgain", language), async () => {
+          await expect(levels(page)).toHaveCount(3);
+        });
+      },
+    },
+  ],
+  level: [leads("back", "level", the("back"), "map")],
+  settings: [
+    leads("back", "settings", the("back"), "map"),
+    leads("home", "settings", the("home"), "start"),
+    leads("show a code", "settings", the("showCode"), "show-code"),
+    leads("enter a code", "settings", the("enterCode"), "code-entry"),
+    leads("delete the player", "settings", the("deletePlayer"), "deletion"),
+    {
+      name: "the two languages",
+      async set(scene) {
+        const { page, language } = scene;
+        await arrive(scene, "settings");
+        const other = otherOf(language);
+        const saved = (wanted: Language, count: number) => async () => {
+          await expect(page.locator("html")).toHaveAttribute("lang", wanted);
+          await expect.poll(() => sent(scene, "PATCH", me)).toBe(count);
+          await expect(
+            page.getByRole("img", { name: sign("waiting", wanted), exact: true }),
+          ).toHaveCount(0);
+        };
+        return [
+          { target: languageControl(page, other, language), check: saved(other, 1) },
+          { target: languageControl(page, language, other), check: saved(language, 2) },
+        ];
+      },
+    },
+    {
+      name: "another try to save the language (replaced answer)",
+      async set(scene) {
+        const { page, language } = scene;
+        await failLanguage(scene, "explorer");
+        const again = control(page, "tryAgain", language);
+        await expect(again).toBeVisible();
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+        const before = sent(scene, "PATCH", me);
+        return one(again, async () => {
+          await expect.poll(() => sent(scene, "PATCH", me)).toBe(before + 1);
+          await expect(again).toHaveCount(0);
+        });
+      },
+    },
+  ],
+  "show-code": [
+    leads("back", "show-code", the("back"), "settings"),
+    {
+      name: "confirm",
+      async set(scene) {
+        await arrive(scene, "show-code");
+        const before = sent(scene, "POST", newCode);
+        return one(control(scene.page, "confirm", scene.language), async () => {
+          await movedTo(scene, "code");
+          expect(sent(scene, "POST", newCode) - before).toBe(1);
+        });
+      },
+    },
+  ],
+  code: [leads("back", "code", the("back"), "settings")],
+  deletion: [
+    {
+      name: "back",
+      async set(scene) {
+        await arrive(scene, "deletion");
+        const before = sent(scene, "DELETE", me);
+        return one(control(scene.page, "back", scene.language), async () => {
+          await movedTo(scene, "settings");
+          expect(sent(scene, "DELETE", me) - before).toBe(0);
+        });
+      },
+    },
+    {
+      name: "confirm",
+      async set(scene) {
+        await arrive(scene, "deletion");
+        const before = sent(scene, "DELETE", me);
+        return one(control(scene.page, "confirm", scene.language), async () => {
+          await movedTo(scene, "start");
+          await expect(cards(scene.page)).toHaveCount(1);
+          expect(sent(scene, "DELETE", me) - before).toBe(1);
+        });
+      },
+    },
+  ],
+  "code-entry": [
+    leads("back, opened from the start screen", "code-entry", the("back"), "start"),
+    leads("back, opened from the settings", "code-entry", the("back"), "settings", { at: 1 }),
+    leads("home, opened from the settings", "code-entry", the("home"), "start", { at: 1 }),
+    {
+      name: "each of the 32 keys and erase",
+      async set(scene) {
+        const { page, language } = scene;
+        await arrive(scene, "code-entry");
+        return codeKeys.flatMap(({ character, name }) => [
+          {
+            target: page.getByRole("button", { name, exact: true }),
+            check: async () => {
+              await expect.poll(() => placesHold(page, () => character)).toBe(true);
+            },
+          },
+          {
+            target: control(page, "erase", language),
+            check: async () => {
+              await expect.poll(() => placesHold(page, () => "")).toBe(true);
+            },
+          },
+        ]);
+      },
+    },
+    {
+      name: "send",
+      async set(scene) {
+        const { page } = scene;
+        const parts = await arrive(scene, "code-entry");
+        await typeCode(page, (parts.made.at(-1) as MadeProfile).code);
+        const before = sent(scene, "POST", recoverPath);
+        return one(control(page, "send", scene.language), async () => {
+          await movedTo(scene, "pathway");
+          expect(sent(scene, "POST", recoverPath) - before).toBe(1);
+        });
+      },
+    },
+  ],
+  "general-error": [leads("back", "general-error", the("back"), "start")],
+};
+
+const ways = [
+  { way: "mouse", how: "one click" },
+  { way: "touch", how: "one tap with touch" },
+  { way: "keyboard", how: "Enter or Space after Tab" },
+] as const;
+
+type Way = (typeof ways)[number]["way"];
+
+// By Tab or Shift+Tab, as many steps as there are controls from the focus to the control. Without
+// a focused control they are counted from the frame, which is before the first one.
+async function tabTo(page: Page, target: Locator): Promise<void> {
+  await expect(target).toBeVisible();
+  const steps = await target.evaluate((element) => {
+    const buttons: Element[] = [...document.querySelectorAll("button")];
+    const to = buttons.indexOf(element);
+    const from = document.activeElement === null ? -1 : buttons.indexOf(document.activeElement);
+    if (from < 0) {
+      document.querySelector("main")?.focus({ preventScroll: true });
+    }
+    return to - from;
+  });
+  for (let taken = 0; taken < Math.abs(steps); taken += 1) {
+    await page.keyboard.press(steps > 0 ? "Tab" : "Shift+Tab");
+  }
+  await expect(target, "Tab does not reach the control").toBeFocused();
+}
+
+async function tapBy(way: Way, page: Page, target: Locator, at: number): Promise<void> {
+  if (way === "mouse") {
+    await target.click();
+  } else if (way === "touch") {
+    await target.tap();
+  } else {
+    await tabTo(page, target);
+    await page.keyboard.press(at % 2 === 0 ? "Enter" : "Space");
+  }
+}
+
+// The levels of the actions on the map: one to solve, one open and one locked.
+const actionPlan: TreePlan = {
+  explorer: numberedLevels("explorer", 3),
+  builder: numberedLevels("builder", 1),
+};
+
+for (const { way, how } of ways) {
+  test.describe(() => {
+    test.use({ hasTouch: way === "touch" });
+
+    for (const screen of screenNames) {
+      test.describe(() => {
+        test.use({ plan: screen === "map" ? actionPlan : undefined });
+
+        test(`every screen: ${screen}: each of its actions works by ${how}`, async ({
+          context,
+          server,
+          recorder,
+        }) => {
+          let taps = 0;
+          for (const action of actions[screen]) {
+            await onNewPage(context, recorder, async (page) => {
+              try {
+                for (const [at, tap] of (
+                  await action.set({ page, server, recorder, language: "id" })
+                ).entries()) {
+                  await tapBy(way, page, tap.target, at + taps);
+                  await tap.check();
+                  taps += 1;
+                }
+              } catch (error) {
+                (error as Error).message = `${action.name}: ${(error as Error).message}`;
+                throw error;
+              }
+            });
+          }
+          test.info().annotations.push({
+            type: "measured",
+            description: `${actions[screen].length} actions, ${taps} taps`,
+          });
+        });
+      });
+    }
+  });
+}
+
+interface Running {
+  // The control that was tapped, and where its middle was.
+  readonly target: Locator;
+  readonly at: readonly [number, number];
+  // Whether it stays while it runs. Then it rests with an hourglass.
+  readonly stays: boolean;
+  // What says that something runs.
+  readonly sign: Locator;
+  // How often the call has been sent by now.
+  readonly count: () => Promise<number> | number;
+  readonly sent: number;
+  readonly release: () => Promise<void>;
+  // What shows that the action has ended.
+  readonly done: () => Promise<void>;
+}
+
+interface Wait {
+  readonly name: string;
+  // How many controls rest with an hourglass while it runs.
+  readonly resting: number;
+  // Brings the page to the control and holds what the action waits for. The tap that begins the
+  // action is made.
+  readonly begin: (scene: Scene) => Promise<Running>;
+}
+
+const waitingSign = (page: Page, language: Language) =>
+  page.getByRole("img", { name: sign("waiting", language), exact: true });
+const hourglassIn = (target: Locator) => target.locator("img[src*='/waiting-']");
+
+// A call to the server whose answer is held back.
+async function heldCall(
+  scene: Scene,
+  [method, path]: readonly [string, string],
+  target: Locator,
+  stays: boolean,
+  done: () => Promise<void>,
+): Promise<Running> {
+  const { page, language } = scene;
+  const held = await holdAnswers(page, path, method);
+  const before = sent(scene, method, path);
+  const at = await middleOf(target);
+  await target.click();
+  await expect.poll(() => held.count()).toBe(1);
+  return {
+    target,
+    at,
+    stays,
+    sign: waitingSign(page, language),
+    count: () => sent(scene, method, path) - before,
+    sent: 1,
+    release: () => held.release(),
+    done,
+  };
+}
+
+// A write or an adding that waits for a lock that another tab holds.
+async function heldLock(
+  scene: Scene,
+  name: string,
+  target: Locator,
+  done: () => Promise<void>,
+  stays = true,
+): Promise<Running> {
+  const { page, language } = scene;
+  const release = await holdElsewhere(page, name);
+  const at = await middleOf(target);
+  await target.click();
+  await expect.poll(async () => (await lockState(page, name)).pending).toBe(1);
+  return {
+    target,
+    at,
+    stays,
+    sign: waitingSign(page, language),
+    count: () => 0,
+    sent: 0,
+    release,
+    done,
+  };
+}
+
+// The call that a lock wait ends in, when there is one.
+const creations = (scene: Scene) => sent(scene, "POST", players);
+const recoveries = (scene: Scene) => sent(scene, "POST", recoverPath);
+
+const waits: readonly Wait[] = [
+  {
+    name: "a creation by Play",
+    resting: 1,
+    async begin(scene) {
+      await startWith(scene, 0);
+      return heldCall(
+        scene,
+        ["POST", players],
+        control(scene.page, "play", scene.language),
+        true,
+        () => movedTo(scene, "pathway"),
+      );
+    },
+  },
+  {
+    name: "a creation by 'new player'",
+    resting: 1,
+    async begin(scene) {
+      await startWith(scene, 2);
+      return heldCall(
+        scene,
+        ["POST", players],
+        control(scene.page, "newPlayer", scene.language),
+        true,
+        () => movedTo(scene, "pathway"),
+      );
+    },
+  },
+  ...[
+    { from: "the start screen", at: 0 },
+    { from: "the settings", at: 1 },
+  ].map(
+    ({ from, at }): Wait => ({
+      name: `a recovery from ${from}`,
+      resting: 1,
+      async begin(scene) {
+        const parts = await arrive(scene, "code-entry", { at });
+        await typeCode(scene.page, (parts.made.at(-1) as MadeProfile).code);
+        return heldCall(
+          scene,
+          ["POST", recoverPath],
+          control(scene.page, "send", scene.language),
+          true,
+          () => movedTo(scene, "pathway"),
+        );
+      },
+    }),
+  ),
+  ...(["explorer", "builder"] as const).flatMap((pathway): Wait[] => [
+    {
+      name: `a new recovery code, ${pathway}`,
+      resting: 1,
+      async begin(scene) {
+        await arrive(scene, "show-code", { pathway });
+        return heldCall(
+          scene,
+          ["POST", newCode],
+          control(scene.page, "confirm", scene.language),
+          true,
+          () => movedTo(scene, "code", pathway),
+        );
+      },
+    },
+    {
+      name: `a deletion, ${pathway}`,
+      resting: 1,
+      async begin(scene) {
+        await arrive(scene, "deletion", { pathway });
+        return heldCall(
+          scene,
+          ["DELETE", me],
+          control(scene.page, "confirm", scene.language),
+          true,
+          () => movedTo(scene, "start"),
+        );
+      },
+    },
+  ]),
+  {
+    name: "a card that is read again after a failure (replaced answer)",
+    resting: 0,
+    async begin(scene) {
+      const { page, server, language } = scene;
+      const own = await made(server, language, 1);
+      let failures = 0;
+      await page.route(`**${me}`, async (route) => {
+        failures += 1;
+        await (failures === 1 ? route.fulfill({ status: 500 }) : route.fallback());
+      });
+      await openStored(page, language, listFor(own));
+      await expect(card(page, 0)).toHaveAccessibleName(unreadCard("not-readable", 1, language));
+      const running = await heldCall(scene, ["GET", me], card(page, 0), true, () =>
+        movedTo(scene, "pathway"),
+      );
+      return { ...running, sign: hourglassIn(card(page, 0)) };
+    },
+  },
+  {
+    name: "the reading of the levels, on opening the map",
+    resting: 0,
+    async begin(scene) {
+      await arrive(scene, "pathway");
+      return heldCall(
+        scene,
+        ["GET", "/api/v1/pathways/explorer/levels"],
+        choice(scene.page, scene.language),
+        false,
+        async () => {
+          await expect(levels(scene.page)).toHaveCount(1);
+        },
+      );
+    },
+  },
+  {
+    name: "another reading of the levels, after one that failed (replaced answer)",
+    resting: 0,
+    async begin(scene) {
+      const { page, language } = scene;
+      let readings = 0;
+      await arrive(scene, "map", {
+        before: async () => {
+          await page.route("**/api/v1/pathways/*/levels", async (route) => {
+            readings += 1;
+            await (readings === 1 ? route.fulfill({ status: 500 }) : route.fallback());
+          });
+        },
+      });
+      const again = control(page, "tryAgain", language);
+      await expect(again).toBeVisible();
+      return heldCall(
+        scene,
+        ["GET", "/api/v1/pathways/explorer/levels"],
+        again,
+        false,
+        async () => {
+          await expect(levels(page)).toHaveCount(1);
+        },
+      );
+    },
+  },
+  {
+    name: "a creation that waits for the add lock",
+    resting: 1,
+    async begin(scene) {
+      await startWith(scene, 0);
+      const running = await heldLock(
+        scene,
+        addLockName,
+        control(scene.page, "play", scene.language),
+        () => movedTo(scene, "pathway"),
+      );
+      const before = creations(scene);
+      return {
+        ...running,
+        count: () => creations(scene) - before,
+        done: async () => {
+          await movedTo(scene, "pathway");
+          expect(creations(scene) - before).toBe(1);
+        },
+      };
+    },
+  },
+  {
+    name: "a recovery that waits for the add lock",
+    resting: 1,
+    async begin(scene) {
+      const parts = await arrive(scene, "code-entry");
+      await typeCode(scene.page, (parts.made.at(-1) as MadeProfile).code);
+      const running = await heldLock(
+        scene,
+        addLockName,
+        control(scene.page, "send", scene.language),
+        async () => {},
+      );
+      const before = recoveries(scene);
+      return {
+        ...running,
+        count: () => recoveries(scene) - before,
+        done: async () => {
+          await movedTo(scene, "pathway");
+          expect(recoveries(scene) - before).toBe(1);
+        },
+      };
+    },
+  },
+  {
+    name: "the removal of a card, which waits for the write lock",
+    resting: 1,
+    async begin(scene) {
+      await arrive(scene, "card-removal");
+      return heldLock(
+        scene,
+        writeLockName,
+        control(scene.page, "confirm", scene.language),
+        async () => {
+          await movedTo(scene, "start");
+          await expect(cards(scene.page)).toHaveCount(1);
+        },
+      );
+    },
+  },
+  {
+    name: "going on with a newer list, which waits for the write lock",
+    resting: 2,
+    async begin(scene) {
+      const { page, language } = scene;
+      await arrive(scene, "newer-data");
+      await page.evaluate(() => Reflect.set(window, "isSame", true));
+      return heldLock(scene, writeLockName, control(page, "goOn", language), async () => {
+        await movedTo(scene, "start");
+        expect(await page.evaluate(() => Reflect.get(window, "isSame"))).toBe(true);
+      });
+    },
+  },
+  {
+    name: "another try to save, which waits for the write lock",
+    resting: 1,
+    async begin(scene) {
+      const { page, language } = scene;
+      await arrive(scene, "not-saved");
+      await refuseLists(page, false);
+      return heldLock(scene, writeLockName, control(page, "tryAgain", language), () =>
+        movedTo(scene, "pathway"),
+      );
+    },
+  },
+];
+
+// Another try beside a card. The card itself and its other try rest, and no sign stands in the frame.
+const besideCard: Wait = {
+  name: "another try to take a card away, which waits for the write lock",
+  resting: 2,
+  async begin(scene) {
+    const { page, language } = scene;
+    await arrive(scene, "card-removal");
+    await failRemoval(page, language);
+    const again = againControl(page, language);
+    const running = await heldLock(scene, writeLockName, again, async () => {
+      await expect(cards(page)).toHaveCount(1);
+    });
+    return { ...running, sign: hourglassIn(again) };
+  },
+};
+
+// The control of a player that is not saved rests while a creation runs.
+const beforeSaving: Wait = {
+  name: "a creation while a player is not saved",
+  resting: 2,
+  async begin(scene) {
+    const { page, language } = scene;
+    await arrive(scene, "not-saved");
+    await control(page, "back", language).click();
+    await refuseLists(page, false);
+    return heldCall(scene, ["POST", players], control(page, "newPlayer", language), true, () =>
+      movedTo(scene, "pathway"),
+    );
+  },
+};
+
+// The control waits for the limit of the server. Nothing runs, and the hourglass is on it.
+const limitWait: Wait = {
+  name: "a creation that waits for the limit (replaced answer)",
+  resting: 1,
+  async begin(scene) {
+    const { page, language } = scene;
+    await openStored(page, language);
+    await page.route(`**${players}`, (route) =>
+      route.fulfill({
+        status: 429,
+        headers: { "Retry-After": "600" },
+        json: { error: { code: "rate_limited", limit: "profile_create_ip" } },
+      }),
+    );
+    const target = control(page, "play", language);
+    const at = await middleOf(target);
+    await target.click();
+    return {
+      target,
+      at,
+      stays: true,
+      sign: hourglassIn(target),
+      count: () => 0,
+      sent: 0,
+      release: async () => {},
+      done: async () => {},
+    };
+  },
+};
+
+// Where on the page the control is, to tap there again after it has gone.
+async function middleOf(target: Locator): Promise<readonly [number, number]> {
+  const box = await target.boundingBox();
+  if (box === null) {
+    throw new Error("It is not on the page.");
+  }
+  return [box.x + box.width / 2, box.y + box.height / 2];
+}
+
+// The controls that lie, in part or whole, where a box was.
+const controlsOn = (page: Page, box: { x: number; y: number; width: number; height: number }) =>
+  page.evaluate(
+    ({ x, y, width, height }) =>
+      [...document.querySelectorAll("button")]
+        .filter((one) => {
+          const { left, right, top, bottom } = one.getBoundingClientRect();
+          return left < x + width && right > x && top < y + height && bottom > y;
+        })
+        .map((one) => one.getAttribute("aria-label")),
+    box,
+  );
+
+// The name of the control that a tap at a point reaches, or null.
+const controlAt = (page: Page, point: readonly [number, number]) =>
+  page.evaluate(
+    ([x, y]) =>
+      document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label") ?? null,
+    point,
+  );
+
+// More taps of every kind, while the action runs.
+async function tapAgain(page: Page, running: Running) {
+  if (running.stays) {
+    // Playwright itself would wait until the control rests no more.
+    for (let taps = 0; taps < 3; taps += 1) {
+      await running.target.click({ force: true });
+      await running.target.tap({ force: true });
+    }
+    await running.target.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
+    return;
+  }
+  // The control is gone. Its place reaches no other one.
+  expect(await controlAt(page, running.at)).toBeNull();
+  for (let taps = 0; taps < 3; taps += 1) {
+    await page.mouse.click(...running.at);
+    await page.touchscreen.tap(...running.at);
+  }
+}
+
+test.describe(() => {
+  test.use({ hasTouch: true });
+
+  for (const wait of [...waits, besideCard, beforeSaving]) {
+    test(`every screen: waiting, ${wait.name}: a sign shows that it runs, more taps send nothing more, and the sign goes afterwards`, async ({
+      context,
+      server,
+      recorder,
+    }) => {
+      await onNewPage(context, recorder, async (page) => {
+        await page.setViewportSize(laptop);
+        const running = await wait.begin({ page, server, recorder, language: "id" });
+        await expect(running.sign.first()).toBeVisible();
+        await expect(page.locator("button[aria-disabled='true']")).toHaveCount(wait.resting);
+        if (running.stays && wait.resting > 0) {
+          await expect(running.target).toHaveAttribute("aria-disabled", "true");
+          await expect(hourglassIn(running.target)).toHaveCount(1);
+        }
+        expect(await running.count()).toBe(running.sent);
+        await tapAgain(page, running);
+        await recorder.findings();
+        expect(await running.count()).toBe(running.sent);
+        await running.release();
+        await running.done();
+        await expect(waitingSign(page, "id")).toHaveCount(0);
+      });
+    });
+  }
+});
+
+// The language switch does not rest (WR-L6): a tap during a save changes the language at once,
+// and the last choice is sent when the save has ended.
+test("every screen: waiting, a language save: a sign shows that it runs, further taps on the switch send nothing, the last choice alone is sent afterwards, and the sign goes", async ({
+  context,
+  server,
+  recorder,
+}) => {
+  await onNewPage(context, recorder, async (page) => {
+    const scene = { page, server, recorder, language: "id" as const };
+    await arrive(scene, "settings");
+    const held = await holdAnswers(page, me, "PATCH");
+    const before = sent(scene, "PATCH", me);
+    const sentLanguages = () => recorder.sent("PATCH", me).slice(before);
+    await languageControl(page, "en", "id").click();
+    await expect.poll(() => held.count()).toBe(1);
+    await expect(waitingSign(page, "en")).toBeVisible();
+    await languageControl(page, "id", "en").click();
+    await languageControl(page, "en", "id").click();
+    await languageControl(page, "id", "en").click();
+    await expect(page.locator("html")).toHaveAttribute("lang", "id");
+    await expect(waitingSign(page, "id")).toBeVisible();
+    await recorder.findings();
+    expect(sentLanguages()).toEqual(['{"language":"en"}']);
+    await held.release();
+    await expect.poll(() => held.count()).toBe(1);
+    await expect(waitingSign(page, "id")).toBeVisible();
+    await held.release();
+    await expect(waitingSign(page, "id")).toHaveCount(0);
+    await recorder.findings();
+    expect(sentLanguages()).toEqual(['{"language":"en"}', '{"language":"id"}']);
+  });
+});
+
+test("every screen: waiting, another try to save the language (replaced failure): a sign shows that it runs, taps where the control was send nothing, and the sign goes", async ({
+  context,
+  server,
+  recorder,
+}) => {
+  await onNewPage(context, recorder, async (page) => {
+    const scene = { page, server, recorder, language: "id" as const };
+    await page.setViewportSize(laptop);
+    await failLanguage(scene, "explorer");
+    const again = control(page, "tryAgain", "id");
+    await expect(again).toBeVisible();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    const held = await holdAnswers(page, me, "PATCH");
+    const before = sent(scene, "PATCH", me);
+    const at = await middleOf(again);
+    await again.click();
+    await expect.poll(() => held.count()).toBe(1);
+    await expect(waitingSign(page, "id")).toBeVisible();
+    await expect(again).toHaveCount(0);
+    expect(await controlAt(page, at)).toBeNull();
+    for (let taps = 0; taps < 3; taps += 1) {
+      await page.mouse.click(...at);
+    }
+    await recorder.findings();
+    expect(sent(scene, "PATCH", me) - before).toBe(1);
+    await held.release();
+    await expect(waitingSign(page, "id")).toHaveCount(0);
+    await expect(again).toHaveCount(0);
+  });
+});
+
+// What the hourglass of a resting control lies on: a word or a picture of that control.
+const underHourglass = (page: Page) =>
+  page.evaluate(() => {
+    const faults: string[] = [];
+    let resting = 0;
+    for (const button of document.querySelectorAll("button[aria-disabled='true']")) {
+      const sign = button.querySelector(":scope > span > img[src*='/waiting-']");
+      if (sign === null) {
+        continue;
+      }
+      resting += 1;
+      const badge = (sign.parentElement as Element).getBoundingClientRect();
+      const lies = ({ left, right, top, bottom, width }: DOMRect) =>
+        width > 0 &&
+        left < badge.right &&
+        right > badge.left &&
+        top < badge.bottom &&
+        bottom > badge.top;
+      const name = button.getAttribute("aria-label");
+      const words = document.createRange();
+      const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        words.selectNodeContents(node);
+        if ([...words.getClientRects()].some(lies)) {
+          faults.push(`${name}: on the word ${node.textContent}`);
+        }
+      }
+      for (const one of button.querySelectorAll("img")) {
+        if (one !== sign && lies(one.getBoundingClientRect())) {
+          faults.push(`${name}: on a picture`);
+        }
+      }
+    }
+    return { resting, faults };
+  });
+
+for (const language of languages) {
+  test(`every screen: the hourglass of a resting control covers no word and no picture of it, at three sizes, in ${language}`, async ({
+    context,
+    server,
+    recorder,
+  }) => {
+    test.slow();
+    const faults: string[] = [];
+    for (const wait of [...waits, besideCard, beforeSaving, limitWait]) {
+      if (wait.resting === 0) {
+        continue;
+      }
+      await onNewPage(context, recorder, async (page) => {
+        await page.setViewportSize(laptop);
+        const running = await wait.begin({ page, server, recorder, language });
+        await expect(page.locator("button[aria-disabled='true']")).toHaveCount(wait.resting);
+        for (const { size, width, height } of sizes) {
+          await page.setViewportSize({ width, height });
+          const found = await underHourglass(page);
+          expect(found.resting, `${wait.name}, ${size}`).toBe(wait.resting);
+          faults.push(...found.faults.map((fault) => `${wait.name}, ${size}, ${fault}`));
+        }
+        await running.release();
+      });
+    }
+    expect(faults).toEqual([]);
+  });
+}
+
+for (const language of languages) {
+  test(`every screen: after the question about a card that the server does not know, a second quick tap where it was confirmed reaches no control, at three sizes and with one to four cards, in ${language}`, async ({
+    context,
+    server,
+    recorder,
+  }) => {
+    for (const count of [1, 2, 3, 4]) {
+      const own = await made(server, language, count);
+      for (const profile of own) {
+        await deleteOnServer(server, profile);
+      }
+      for (const { size, width, height } of sizes) {
+        await onNewPage(context, recorder, async (page) => {
+          await page.setViewportSize({ width, height });
+          await openStored(page, language, listFor(own));
+          // Every card is marked before one is tapped, so that the start screen stays as it is.
+          for (let at = 0; at < count; at += 1) {
+            await expect(card(page, at)).toHaveAccessibleName(
+              unreadCard("unknown", at + 1, language),
+            );
+          }
+          await card(page, 0).click();
+          const confirm = control(page, "confirm", language);
+          const box = (await confirm.boundingBox()) as NonNullable<
+            Awaited<ReturnType<Locator["boundingBox"]>>
+          >;
+          await confirm.click();
+          const creation = control(page, count === 1 ? "play" : "newPlayer", language);
+          await expect(creation).toBeVisible();
+          await expect(cards(page)).toHaveCount(count - 1);
+          expect(await controlsOn(page, box), `${size}, ${count} cards`).toEqual([]);
+          // A second tap where the word was, and one at the middle.
+          await page.mouse.click(box.x + box.width / 2, box.y + 8);
+          await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+          await expect(page.locator("html")).toHaveAttribute("lang", language);
+          await expect(creation).toBeVisible();
+          await expect(cards(page)).toHaveCount(count - 1);
+          expect(await storedCount(page)).toBe(count - 1);
+        });
+      }
+    }
+  });
+}
+
+// What a part of the page draws, without its words and without any colour: the elements, their
+// lines, their shadows and pale parts, and the drawings of its pictures. Two states with the
+// same drawing differ only by colour, or only by words.
+const drawingOf = (target: Locator, { words = false } = {}) =>
+  target.evaluate(async (element, withWords) => {
+    const parts: string[] = [];
+    for (const one of [element, ...element.querySelectorAll("*")]) {
+      const style = getComputedStyle(one);
+      const lines = (["Top", "Right", "Bottom", "Left"] as const).map((side) =>
+        style[`border${side}Style`] === "none"
+          ? "none"
+          : `${style[`border${side}Style`]} ${style[`border${side}Width`]}`,
+      );
+      let drawing = "";
+      if (one instanceof HTMLImageElement) {
+        const answer = await fetch(one.src);
+        drawing = (await answer.text()).replace(/#[0-9a-fA-F]{3,8}\b/g, "#");
+      }
+      const own = withWords && one.childElementCount === 0 ? (one.textContent ?? "") : "";
+      parts.push(
+        [one.tagName, ...lines, style.boxShadow !== "none", style.opacity, drawing, own].join("|"),
+      );
+    }
+    return parts.join("\n");
+  }, words);
+
+// Each of them differs from every other one, in what it draws and in a picture of it without
+// colour.
+async function differ(
+  what: string,
+  parts: readonly { readonly name: string; readonly drawing: string; readonly grey: Buffer }[],
+): Promise<void> {
+  const same: string[] = [];
+  for (const [at, one] of parts.entries()) {
+    for (const other of parts.slice(at + 1)) {
+      if (one.drawing === other.drawing) {
+        same.push(`${what}: ${one.name} and ${other.name} draw the same`);
+      }
+      if (one.grey.equals(other.grey)) {
+        same.push(`${what}: ${one.name} and ${other.name} look the same without colour`);
+      }
+    }
+  }
+  expect(same).toEqual([]);
+}
+
+async function seen(name: string, target: Locator, options?: { words: boolean }) {
+  await expect(target).toBeVisible();
+  return { name, drawing: await drawingOf(target, options), grey: await target.screenshot() };
+}
+
+async function withoutColour(page: Page): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  await session.send("Emulation.setEmulatedVisionDeficiency", { type: "achromatopsia" });
+}
+
+test.describe(() => {
+  test.use({ plan: mapPlan });
+
+  test("every screen: the states of the levels, the cards, the send control, the choices, the cues of seven players and two players of the same looks differ from each other in what they draw and in pictures without colour, with some answers replaced", async ({
+    context,
+    server,
+    recorder,
+  }) => {
+    const language = "id";
+    const on = (work: (scene: Scene) => Promise<void>) =>
+      onNewPage(context, recorder, async (page) => {
+        await page.setViewportSize(laptop);
+        await withoutColour(page);
+        await work({ page, server, recorder, language });
+      });
+
+    // The emulation takes the colour away: the same picture differs with and without it.
+    await onNewPage(context, recorder, async (page) => {
+      await page.setViewportSize(laptop);
+      await openStored(page, language);
+      const play = control(page, "play", language);
+      const colour = await play.screenshot();
+      await withoutColour(page);
+      expect((await play.screenshot()).equals(colour)).toBe(false);
+    });
+
+    await on(async (scene) => {
+      await arrive(scene, "map", {
+        before: ({ made: own }) => fillMap(scene, own[0] as MadeProfile),
+      });
+      const parts = [];
+      for (const [at, name] of ["solved with a star", "solved", "open", "locked"].entries()) {
+        parts.push(await seen(name, levels(scene.page).nth(at)));
+      }
+      await differ("levels", parts);
+    });
+
+    await on(async (scene) => {
+      const { page } = scene;
+      await arrive(scene, "pathway");
+      const unmarked = [
+        await seen("explorer", choice(page, language, "explorer")),
+        await seen("builder", choice(page, language, "builder")),
+      ];
+      await choice(page, language, "builder").click();
+      await control(page, "back", language).click();
+      await differ("pathways", [
+        ...unmarked,
+        await seen("builder, marked", choice(page, language, "builder")),
+      ]);
+    });
+
+    await on(async (scene) => {
+      const { page } = scene;
+      await openStored(page, language);
+      await differ("languages", [
+        await seen("the current one", languageControl(page, "id", language)),
+        await seen("the other one", languageControl(page, "en", language)),
+      ]);
+    });
+
+    await on(async (scene) => {
+      const { page } = scene;
+      const own = await made(server, language, 3);
+      await deleteOnServer(server, own[1] as MadeProfile);
+      await page.route(`**${me}`, async (route) => {
+        const authorization = await route.request().headerValue("authorization");
+        const isThird = authorization === `Bearer ${(own[2] as MadeProfile).id()}`;
+        await (isThird ? route.fulfill({ status: 500 }) : route.fallback());
+      });
+      await openStored(page, language, listFor(own));
+      await expect(card(page, 1)).toHaveAccessibleName(unreadCard("unknown", 2, language));
+      await expect(card(page, 2)).toHaveAccessibleName(unreadCard("not-readable", 3, language));
+      const parts = [
+        await seen("a player", card(page, 0)),
+        await seen("not known to the server", card(page, 1)),
+        await seen("not readable", card(page, 2)),
+      ];
+      await card(page, 1).click();
+      await failRemoval(page, language);
+      await differ("cards", [...parts, await seen("not taken away", card(page, 1))]);
+    });
+
+    await on(async (scene) => {
+      const { page } = scene;
+      const parts = await arrive(scene, "code-entry");
+      const send = control(page, "send", language);
+      const off = await seen("nothing to send", send);
+      await typeCode(page, (parts.made.at(-1) as MadeProfile).code);
+      // Six entered: the control can send. No picture of the characters is taken.
+      const ready = await seen("ready", send);
+      const held = await holdAnswers(page, recoverPath, "POST");
+      await send.click();
+      await expect.poll(() => held.count()).toBe(1);
+      await differ("send", [off, ready, await seen("sending", send)]);
+      await held.release();
+      await movedTo(scene, "pathway");
+    });
+
+    await on(async (scene) => {
+      const { page } = scene;
+      const marks = [1, 2, 3, 4, 5, 6, 12];
+      const own = await made(server, language, marks.length);
+      await openStored(
+        page,
+        language,
+        listOf(own.map((profile, at) => ({ profile, mark: marks[at] as number }))),
+      );
+      const parts = [];
+      for (const [at, mark] of marks.entries()) {
+        const cue = cards(page)
+          .nth(at)
+          .getByRole("img", {
+            name: cueSign(mark).name[language],
+            exact: true,
+            includeHidden: true,
+          });
+        parts.push(await seen(`${mark}`, cue.locator("xpath=.."), { words: true }));
+      }
+      await differ("cues", parts);
+    });
+
+    // The same avatar and nickname: the cue alone tells the two apart (WR-P2).
+    await on(async (scene) => {
+      const { page } = scene;
+      const own = await made(server, language, 2);
+      await page.route(`**${me}`, (route) =>
+        route.fulfill({ status: 200, json: { nickname: "curious", avatar: "dolphin", language } }),
+      );
+      await openStored(page, language, listFor(own));
+      const looks = { nickname: "curious", avatar: "dolphin" };
+      const parts = [];
+      for (const at of [0, 1]) {
+        await expect(card(page, at)).toHaveAccessibleName(
+          cardName(looksFace(looks), at + 1, language),
+        );
+        parts.push(await seen(`player ${at + 1}`, card(page, at), { words: true }));
+      }
+      await differ("the same looks", parts);
+    });
+  });
+});

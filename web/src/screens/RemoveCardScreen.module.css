@@ -1,12 +1,14 @@
-/* As high as the window. The confirming control is at the bottom, where no card stands on
-   the start screen: the second one of two quick taps on a card must not confirm. */
+/* As high and as wide as the window, with the confirming control at the bottom on the right.
+   The second one of two quick taps on a card must not confirm, and the second one of two
+   quick taps on the confirming control must reach no control of the start screen, whose
+   cards and language switch stand in the middle and can reach far down. */
 .question {
   display: flex;
   flex: 1;
   flex-direction: column;
   align-items: center;
   gap: var(--gap);
-  max-width: 100%;
+  width: 100%;
 }
 
 .what {
@@ -26,4 +28,8 @@
 
 .text {
   max-width: 32em;
+}
+
+.confirm {
+  align-self: flex-end;
 }

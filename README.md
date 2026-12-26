@@ -71,6 +71,24 @@ Run these from the repository root with the Go version named in `go.mod`. The CI
 
 To run the API server, import the levels first, then run `go run ./cmd/stepwiseserver -db <database-file> -levels <levels-dir>`. It listens on `:8080` unless `-addr` says otherwise, `STEPWISE_DB`, `STEPWISE_LEVELS` and `STEPWISE_ADDR` can give the same three values, and it refuses to start when the database and the level directory differ. The performance and load tests are skipped unless `STEPWISE_PERF_TESTS=1` is set.
 
+### Web app
+
+The web app is in `web/`. Run these in that folder with the Node version named in `web/.node-version`. The browser tests need Google Chrome, Go and a build first; `npm run review` needs Go and a build.
+
+| Purpose | Command |
+| --- | --- |
+| Install | `npm ci --ignore-scripts` |
+| Development server (needs the API server on port 8080) | `npm run dev` |
+| Lint and type check | `npm run lint`; `npm run typecheck` |
+| Unit tests | `npm test` |
+| Build | `npm run build` |
+| Browser tests | `npm run test:browser` |
+| Try the built app by hand, after a build | `npm run review` |
+
+`npm run review` serves the built app with a temporary server and prepared players until Ctrl+C. After `--`, `--no-words` hides the words, `--port <number>` sets the port, and `--address <ip>` listens on a network address of the computer, for the time of a check only. The checks done by hand are [on real devices](web/tests/review/devices.md) and [without reading](web/tests/review/without-reading.md).
+
+Once `web/node_modules` exists, `gofmt -l .` also walks into it. Then run the format check as `gofmt -l $(git ls-files -co --exclude-standard -- '*.go')`.
+
 ## Open decisions
 
 Decisions D-01 to D-16 are recorded in the [PRD](docs/prd.md) under "Decisions". Two questions remain open (see the [overview, section 00.10](docs/implementation-plan/00-implementation-overview.md#0010-decision-gaps)):

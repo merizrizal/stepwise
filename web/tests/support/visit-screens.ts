@@ -1,0 +1,412 @@
+// The one way to each screen of the app, on the build in Chrome with a real Stepwise server, in
+// either language. The list of the screens is that of navigation.ts: a screen without a recipe here
+// is a type error, and a test that goes through the list fails for it.
+//
+// The IDs and codes here are real ones of temporary databases. Nothing here prints one.
+
+import type { Locator, Page } from "@playwright/test";
+import type { ScreenName } from "../../src/app/navigation.ts";
+import type { Language, Pathway } from "../../src/keys.ts";
+import { languageKey } from "../../src/storage/language.ts";
+import { writeLockName } from "../../src/storage/locks.ts";
+import { type PictureName, translations } from "../../src/translations.ts";
+import { recoverPath, typeCode } from "./codes.ts";
+import { holdAnswers, holdElsewhere } from "./held.ts";
+import { listOf, type MadeProfile, makeProfiles } from "./profiles.ts";
+import { expect, type StepwiseServer } from "./server.ts";
+import { refuseLists, refuseWrites } from "./storage.ts";
+import type { Recorder } from "./test.ts";
+import { lockState } from "./two-pages.ts";
+
+export const me = "/api/v1/players/me";
+export const newCode = `${me}/recovery-code`;
+export const levelList = "/api/v1/pathways/explorer/levels";
+export const ages = { explorer: "6–9", builder: "9–12" } as const;
+
+const {
+  pictures: names,
+  pathways: words,
+  languages: ownNames,
+  explanations,
+  cards: cardWords,
+  codes: codeWords,
+  deletion: deletionWords,
+} = translations;
+
+export interface Visitor {
+  readonly page: Page;
+  readonly recorder: Recorder;
+}
+
+export const control = (page: Page, name: PictureName, language: Language = "id") =>
+  page.getByRole("button", { name: names[name][language], exact: true });
+export const choice = (page: Page, language: Language = "id", pathway: Pathway = "explorer") =>
+  page.getByRole("button", { name: `${words[pathway][language]}, ${ages[pathway]}`, exact: true });
+// Only for the start screen: the places of code entry are list items too.
+export const cards = (page: Page) => page.getByRole("listitem");
+export const card = (page: Page, at: number) => cards(page).nth(at).getByRole("button").first();
+export const text = (page: Page, words: string) => page.getByText(words, { exact: true });
+// The youngest pathway, which the recipes take, has pictures with names where others have words.
+export const picture = (page: Page, name: PictureName, language: Language = "id") =>
+  page.getByRole("img", { name: names[name][language], exact: true });
+
+// Where the older pathway has words, and the youngest one pictures with names.
+const shown = (
+  pathway: Pathway,
+  name: PictureName,
+  words: string,
+): ((page: Page, language: Language) => Locator) =>
+  pathway === "builder"
+    ? (page) => text(page, words)
+    : (page, language) => picture(page, name, language);
+
+// What each screen shows and no other one does.
+export const marksIn = (
+  language: Language,
+  pathway: Pathway = "explorer",
+): Readonly<Record<ScreenName, (page: Page) => Locator>> => ({
+  start: (page) => control(page, "newPlayer", language),
+  "card-removal": (page) => text(page, cardWords.removeUnknown[language]),
+  "full-browser": (page) => text(page, explanations.full[language]),
+  "no-storage": (page) => text(page, explanations.noStorage[language]),
+  "newer-data": (page) => text(page, explanations.newer[language]),
+  "damaged-data": (page) => text(page, explanations.damaged[language]),
+  "not-saved": (page) => text(page, explanations.notSaved[language]),
+  pathway: (page) => choice(page, language),
+  map: (page) => control(page, "settings", language),
+  level: (page) => page.locator("main p", { hasText: /^1$/ }),
+  settings: (page) => control(page, "showCode", language),
+  "show-code": (page) => shown(pathway, "oldCodeEnds", codeWords.warning[language])(page, language),
+  code: (page) => shown(pathway, "writeDown", names.writeDown[language])(page, language),
+  deletion: (page) =>
+    shown(pathway, "progressLost", deletionWords.question[language])(page, language),
+  "code-entry": (page) => control(page, "send", language),
+  "general-error": (page) => page.locator("main img[src*='/general-error-']"),
+});
+
+export async function deleteOnServer(
+  { origin }: Pick<StepwiseServer, "origin">,
+  profile: MadeProfile,
+): Promise<void> {
+  const { status } = await fetch(`${origin}${me}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${profile.id()}` },
+  });
+  expect(status).toBe(204);
+}
+
+// Draws of the screen where a player picks a pathway fail until the result is called, as a fault of
+// this app would make them.
+export async function breakPathwayChoice(page: Page): Promise<() => Promise<void>> {
+  await page.evaluate(() => {
+    const map = Array.prototype.map;
+    Reflect.set(window, "keptMap", map);
+    Array.prototype.map = function (this: unknown[], ...given) {
+      if (this.length === 2 && this[0] === "explorer" && this[1] === "builder") {
+        throw new Error("A fault made by the test.");
+      }
+      return Reflect.apply(map, this, given);
+    };
+  });
+  return () =>
+    page.evaluate(() => {
+      Array.prototype.map = Reflect.get(window, "keptMap");
+    });
+}
+
+export interface Parts extends Visitor {
+  readonly server: StepwiseServer;
+  // The stored players come first. One more is known to the server only.
+  readonly made: readonly MadeProfile[];
+  // The language of the players and of the device.
+  readonly language: Language;
+  // The pathway that a recipe takes. Without one it is the youngest.
+  readonly pathway?: Pathway | undefined;
+}
+
+export interface Recipe {
+  // How the screen was opened, where there are two ways to it.
+  readonly from?: string;
+  // Whether a player is open on it.
+  readonly hasPlayer: boolean;
+  // How many players the browser has stored.
+  readonly stored: number;
+  // The stored text, where it is not the plain list of them.
+  readonly list?: (plain: string) => string;
+  // Before the page is opened.
+  readonly before?: (parts: Parts) => Promise<void>;
+  // From the start screen to the screen.
+  readonly reach: (parts: Parts) => Promise<void>;
+  // A call of the screen itself, which then runs until the test ends.
+  readonly call?: { readonly what: string; start(parts: Parts): Promise<void> };
+}
+
+export const toPathway = async ({ page }: Pick<Parts, "page">) => {
+  await card(page, 0).click();
+};
+type Way = Pick<Parts, "page" | "language" | "pathway">;
+export const toMap = async (parts: Way) => {
+  await toPathway(parts);
+  await choice(parts.page, parts.language, parts.pathway).click();
+};
+export const toSettings = async (parts: Way) => {
+  await toMap(parts);
+  await control(parts.page, "settings", parts.language).click();
+};
+export const toShowCode = async (parts: Way) => {
+  await toSettings(parts);
+  await control(parts.page, "showCode", parts.language).click();
+};
+
+// The tap asks for the write lock while another tab holds it.
+export async function waitForWriting(page: Page, tap: Locator): Promise<void> {
+  await holdElsewhere(page, writeLockName);
+  await tap.click();
+  await expect.poll(async () => (await lockState(page, writeLockName)).pending).toBe(1);
+}
+
+// The server does the work, and the answer does not come.
+export async function waitForAnswer(
+  page: Page,
+  [method, path]: readonly [string, string],
+  act: () => Promise<void>,
+): Promise<void> {
+  const held = await holdAnswers(page, path, method);
+  await act();
+  await expect.poll(() => held.count()).toBe(1);
+}
+
+const players = { hasPlayer: true, stored: 2 } as const;
+
+// A name of the list without an entry here is a type error.
+export const recipes: Readonly<Record<ScreenName, readonly Recipe[]>> = {
+  start: [{ hasPlayer: false, stored: 2, reach: async () => {} }],
+  "card-removal": [
+    {
+      ...players,
+      before: ({ server, made }) => deleteOnServer(server, made[0] as MadeProfile),
+      async reach({ page, language }) {
+        await expect(card(page, 0)).toHaveAccessibleName(new RegExp(names.removeCard[language]));
+        await card(page, 0).click();
+      },
+      call: {
+        what: "the removal of the card",
+        start: ({ page, language }) => waitForWriting(page, control(page, "confirm", language)),
+      },
+    },
+  ],
+  "full-browser": [
+    {
+      from: "the start screen",
+      hasPlayer: false,
+      stored: 4,
+      reach: ({ page, language }) => control(page, "newPlayer", language).click(),
+    },
+    {
+      from: "settings",
+      hasPlayer: true,
+      stored: 4,
+      async reach(parts) {
+        await toSettings(parts);
+        await control(parts.page, "enterCode", parts.language).click();
+      },
+    },
+  ],
+  "no-storage": [
+    {
+      hasPlayer: false,
+      stored: 2,
+      async reach({ page, language }) {
+        await refuseWrites(page, /./);
+        await control(page, "newPlayer", language).click();
+      },
+    },
+  ],
+  "newer-data": [
+    {
+      hasPlayer: false,
+      stored: 2,
+      list: (plain) => plain.replace('"version":1', '"version":2'),
+      reach: ({ page, language }) => control(page, "newPlayer", language).click(),
+      call: {
+        what: "the going on",
+        start: ({ page, language }) => waitForWriting(page, control(page, "goOn", language)),
+      },
+    },
+  ],
+  "damaged-data": [
+    {
+      hasPlayer: false,
+      stored: 2,
+      // One more entry, which this version of the app cannot use.
+      list: (plain) => plain.replace("]}", ',{"id":"zz"}]}'),
+      reach: ({ page, language }) => control(page, "damagedData", language).click(),
+    },
+  ],
+  "not-saved": [
+    {
+      ...players,
+      async reach({ page, language }) {
+        await refuseLists(page, true);
+        await control(page, "newPlayer", language).click();
+      },
+      call: {
+        what: "another try to save",
+        start: ({ page, language }) => waitForWriting(page, control(page, "tryAgain", language)),
+      },
+    },
+  ],
+  pathway: [{ ...players, reach: toPathway }],
+  map: [
+    {
+      ...players,
+      reach: toMap,
+      call: {
+        what: "the reading of the levels",
+        start: ({ page, language }) =>
+          waitForAnswer(page, ["GET", levelList], async () => {
+            await control(page, "back", language).click();
+            await choice(page, language).click();
+          }),
+      },
+    },
+  ],
+  level: [
+    {
+      ...players,
+      async reach(parts) {
+        await toMap(parts);
+        await parts.page.locator("ol").getByRole("button").first().click();
+      },
+    },
+  ],
+  settings: [
+    {
+      ...players,
+      reach: toSettings,
+      call: {
+        what: "a language save",
+        // Back to the language of the page at once, which is kept and not sent yet (WR-L6).
+        start: ({ page, language }) =>
+          waitForAnswer(page, ["PATCH", me], async () => {
+            const other = language === "id" ? "en" : "id";
+            await page
+              .getByRole("button", { name: ownNames[other][language], exact: true })
+              .click();
+            await page
+              .getByRole("button", { name: ownNames[language][other], exact: true })
+              .click();
+          }),
+      },
+    },
+  ],
+  "show-code": [
+    {
+      ...players,
+      reach: toShowCode,
+      call: {
+        what: "the making of a new code",
+        start: ({ page, language }) =>
+          waitForAnswer(page, ["POST", newCode], () => control(page, "confirm", language).click()),
+      },
+    },
+  ],
+  code: [
+    {
+      ...players,
+      async reach(parts) {
+        await toShowCode(parts);
+        await control(parts.page, "confirm", parts.language).click();
+      },
+    },
+  ],
+  deletion: [
+    {
+      ...players,
+      async reach(parts) {
+        await toSettings(parts);
+        await control(parts.page, "deletePlayer", parts.language).click();
+      },
+      call: {
+        what: "the deletion",
+        start: ({ page, language }) =>
+          waitForAnswer(page, ["DELETE", me], () => control(page, "confirm", language).click()),
+      },
+    },
+  ],
+  "code-entry": [
+    {
+      from: "the start screen",
+      hasPlayer: false,
+      stored: 2,
+      reach: ({ page, language }) => control(page, "enterCode", language).click(),
+      call: {
+        what: "a recovery",
+        start: ({ page, made, language }) =>
+          waitForAnswer(page, ["POST", recoverPath], async () => {
+            await typeCode(page, (made.at(-1) as MadeProfile).code);
+            await control(page, "send", language).click();
+          }),
+      },
+    },
+    {
+      from: "settings",
+      ...players,
+      async reach(parts) {
+        await toSettings(parts);
+        await control(parts.page, "enterCode", parts.language).click();
+      },
+      call: {
+        what: "a recovery",
+        start: ({ page, made, language }) =>
+          waitForAnswer(page, ["POST", recoverPath], async () => {
+            await typeCode(page, (made.at(-1) as MadeProfile).code);
+            await control(page, "send", language).click();
+          }),
+      },
+    },
+  ],
+  "general-error": [
+    {
+      ...players,
+      async reach(parts) {
+        const mend = await breakPathwayChoice(parts.page);
+        await toPathway(parts);
+        await expect(marksIn(parts.language)["general-error"](parts.page)).toBeVisible();
+        await mend();
+      },
+    },
+  ],
+};
+
+export async function prepare(
+  recipe: Recipe,
+  visitor: Visitor,
+  server: StepwiseServer,
+  language: Language = "id",
+  pathway?: Pathway,
+): Promise<Parts & { readonly list: string }> {
+  const languages = Array<Language>(recipe.stored + 1).fill(language);
+  const made = await makeProfiles(server, ...languages);
+  const parts = { ...visitor, server, made, language, pathway };
+  await recipe.before?.(parts);
+  const plain = listOf(made.slice(0, recipe.stored).map((profile) => ({ profile })));
+  return { ...parts, list: recipe.list?.(plain) ?? plain };
+}
+
+// Opens the page with the language of the device and a stored list, or none, which is a first visit.
+// Both are stored once, so that a list that the app has changed is not hidden by a reload.
+export async function openStored(page: Page, language: Language, list?: string): Promise<void> {
+  await page.goto("/");
+  await page.evaluate(
+    ([key, device, stored]) => {
+      window.localStorage.clear();
+      window.localStorage.setItem(key, device);
+      if (stored !== undefined) {
+        window.localStorage.setItem("stepwise.profiles", stored);
+      }
+    },
+    [languageKey, language, list] as const,
+  );
+  await page.reload();
+}

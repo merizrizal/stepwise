@@ -72,18 +72,21 @@ interface ControlProps {
 export function Control({
   name,
   onTap,
-  isBusy = false,
+  isBusy,
   isOff = false,
   isChosen,
   language,
   children,
 }: ControlProps) {
+  // A control that can rest has the room for its hourglass also while it does not, so that
+  // it keeps its size.
+  const kinds = [styles.control, isBusy !== undefined && styles.waits, isOff && styles.off];
   return (
     <button
       type={plainButton}
-      className={isOff ? `${styles.control} ${styles.off}` : styles.control}
+      className={kinds.filter(Boolean).join(" ")}
       aria-label={name}
-      aria-disabled={isBusy || isOff}
+      aria-disabled={isBusy === true || isOff}
       aria-pressed={isChosen}
       lang={language}
       onClick={() => {

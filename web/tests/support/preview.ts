@@ -2,6 +2,7 @@
 // the app must work under. Test tooling only; it is not part of the build.
 
 import { existsSync } from "node:fs";
+import { isIPv6 } from "node:net";
 import { join } from "node:path";
 import { preview } from "vite";
 
@@ -19,6 +20,9 @@ export interface PreviewOptions {
   api?: string;
   // Only for a test that needs a page to do what the policy forbids.
   withoutPolicy?: boolean;
+  // Where to listen. Only the review command gives one. Without it the address is
+  // 127.0.0.1 and the system chooses a free port.
+  listen?: { host: string; port?: number };
 }
 
 export interface Preview {
@@ -30,6 +34,7 @@ export async function startPreview(options: PreviewOptions): Promise<Preview> {
   if (!existsSync(join(options.directory, "index.html"))) {
     throw new Error(`There is no build in ${options.directory}. Run "npm run build" first.`);
   }
+  const host = options.listen?.host ?? "127.0.0.1";
   const server = await preview({
     // Nothing comes from vite.config.ts: Vite would take over the proxy of the
     // development server.
@@ -41,9 +46,9 @@ export async function startPreview(options: PreviewOptions): Promise<Preview> {
     // Without this an unknown path is answered with the page.
     appType: "mpa",
     preview: {
-      host: "127.0.0.1",
-      // The system chooses a free port, which nobody can take in between.
-      port: 0,
+      host,
+      // With 0 the system chooses a free port, which nobody can take in between.
+      port: options.listen?.port ?? 0,
       strictPort: true,
       cors: false,
       headers: options.withoutPolicy ? {} : { "Content-Security-Policy": contentPolicy },
@@ -55,5 +60,6 @@ export async function startPreview(options: PreviewOptions): Promise<Preview> {
     await server.close();
     throw new Error("The preview server has no port.");
   }
-  return { origin: `http://127.0.0.1:${address.port}`, close: () => server.close() };
+  const name = isIPv6(host) ? `[${host}]` : host;
+  return { origin: `http://${name}:${address.port}`, close: () => server.close() };
 }
