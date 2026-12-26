@@ -98,6 +98,7 @@ function openApp(text: string = listOf(...ids.slice(0, 3))): App {
     ...{ client, list, guarded, access, screens, actions },
     shownLanguage: page.shown,
     openProfile: cards.openProfile,
+    saveLanguage: languages.chooseFor,
     markUnknown: cards.markUnknown,
   });
   const removing = profileRemoving({ client, list, screens, actions, cards, languages, codes });

@@ -156,6 +156,27 @@ test("language saving: with a profile open a choice changes the text at once, th
   assert.deepEqual(sent(app), ["a en"]);
 });
 
+test("language saving: a choice for a profile that is about to open leaves the screen as it is, and is saved like any other", async () => {
+  for (const end of [saved("en"), lost, refused]) {
+    const app = openApp();
+    choose(app, "en");
+    app.languages.chooseFor(a, "en");
+    // The opening asks for this, so it does not show the language that the server has.
+    assert.equal(app.languages.chosenFor(a), "en");
+    assert.equal(app.page.shown(), "en");
+    app.languages.showFor(a, "en");
+    app.screens.open("settings", a);
+    // The next choice waits for the end of the first one.
+    choose(app, "id", "en");
+    assert.deepEqual(sent(app), ["a en"]);
+    await answer(app, end);
+    assert.deepEqual(sent(app), ["a en", "a en"]);
+    await answer(app, end);
+    assert.equal(app.languages.isNotSaved(a), end.kind !== "success");
+    assert.equal(app.page.shown(), "en");
+  }
+});
+
 test("language saving: a tap on the language that is shown already sends nothing", async () => {
   const app = openApp(a);
   choose(app, "id");

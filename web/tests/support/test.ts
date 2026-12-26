@@ -4,7 +4,7 @@
 // a test that needs one takes its base from server.ts.
 
 import { fileURLToPath } from "node:url";
-import { type BrowserContext, test as base, expect } from "@playwright/test";
+import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
 import { type Preview, startPreview } from "./preview.ts";
 
 export { expect };
@@ -25,6 +25,11 @@ export interface Recorder {
   // What must not happen in any test, one line for each case.
   findings(): Promise<string[]>;
 }
+
+// What a page holds, without the origin that stands in the addresses of its pictures. The
+// port in it is chosen by the system, so it can hold any number that a test looks for.
+export const withoutOrigin = (page: Page, text: string): string =>
+  text.replaceAll(new URL(page.url()).origin, "");
 
 // Records everything that the pages of a context do from now on. Call it before
 // the first page is opened.

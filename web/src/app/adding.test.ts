@@ -50,6 +50,8 @@ interface App {
   readonly fake: FakeClient;
   readonly adding: ProfileAdding;
   readonly opened: { readonly profile: ProfileHandle; readonly data: Profile }[];
+  // The languages that were to be saved with a new profile.
+  readonly chosen: { readonly profile: ProfileHandle; readonly language: Language }[];
   readonly marked: ProfileHandle[];
   // What the action did, each step with the locks that were held.
   readonly steps: string[];
@@ -97,6 +99,7 @@ function openApp({ ids, text, ...options }: Options = {}): App {
   const app: App = {
     ...{ storage, locks, clock, events, list, guarded, screens, actions, fake, steps },
     opened: [],
+    chosen: [],
     marked: [],
     language: "id",
     adding: profileAdding({
@@ -121,6 +124,10 @@ function openApp({ ids, text, ...options }: Options = {}): App {
         step("open");
         app.opened.push({ profile, data });
         screens.open("pathway", profile);
+      },
+      saveLanguage(profile, language) {
+        step("save the language");
+        app.chosen.push({ profile, language });
       },
       markUnknown(profile) {
         step("mark");
@@ -277,8 +284,73 @@ test("adding: a creation sends the language shown at the tap, also when it chang
     assert.deepEqual(app.fake.calls[0]?.given, [atTheTap]);
     app.fake.answer("createProfile", returned(idA));
     await running;
-    // The profile opens in the language that the server has.
+    // The profile opens with what the server has, and the later choice is to be saved.
     assert.equal(app.opened[0]?.data.language, atTheTap);
+    assert.deepEqual(app.chosen, [{ profile: handleOfId(idA), language: later }]);
+  }
+});
+
+test("adding: the language shown when the new profile opens is saved before that, and only when it is another one than at the tap", async () => {
+  for (const [atTheTap, other] of [
+    ["id", "en"],
+    ["en", "id"],
+  ] as const) {
+    for (const choices of [[], [other], [other, atTheTap], [other, atTheTap, other]] as const) {
+      for (const isWhileStoring of [false, true]) {
+        const app = openApp();
+        app.language = atTheTap;
+        const running = tap(app, "creation");
+        await nextTurn();
+        const release = isWhileStoring ? app.locks.hold(writeLockName) : () => {};
+        if (isWhileStoring) {
+          app.fake.answer("createProfile", returned(idA));
+          await nextTurn();
+        }
+        for (const language of choices) {
+          app.language = language;
+        }
+        if (!isWhileStoring) {
+          app.fake.answer("createProfile", returned(idA));
+        }
+        release();
+        assertAdded(await running, "stored", idA);
+        const isSaved = app.language !== atTheTap;
+        // After the ID is stored, and with no lock.
+        assert.deepEqual(app.steps.slice(5), [
+          "write +add +write",
+          ...(isSaved ? ["save the language", "open"] : ["open"]),
+        ]);
+        assert.deepEqual(
+          app.chosen,
+          isSaved ? [{ profile: handleOfId(idA), language: other }] : [],
+        );
+        assert.deepEqual(app.fake.calls[0]?.given, [atTheTap]);
+      }
+    }
+  }
+});
+
+test("adding: a later choice is saved with a creation whose screen is still shown, and neither after the child has left nor with a recovery", async () => {
+  for (const { kind, leaves, isSaved } of [
+    { kind: "creation", leaves: false, isSaved: true },
+    { kind: "creation", leaves: true, isSaved: false },
+    { kind: "recovery", leaves: false, isSaved: false },
+  ] as const) {
+    const app = openApp({ ids: [idA] });
+    const running = tap(app, kind);
+    await nextTurn();
+    app.language = "en";
+    if (leaves) {
+      app.screens.open("map", handleOfId(idA));
+    }
+    app.fake.answer(callOf[kind], returned(idB));
+    await nextTurn();
+    if (kind === "recovery") {
+      app.fake.answer("readProfile", { kind: "success", data: { ...profileData, language: "id" } });
+    }
+    assertAdded(await running, "stored", idB);
+    assert.equal(app.opened.length, leaves ? 0 : 1);
+    assert.equal(app.chosen.length, isSaved ? 1 : 0, kind);
   }
 });
 

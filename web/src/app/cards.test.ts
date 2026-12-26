@@ -79,6 +79,7 @@ function openApp({ count = 2, language }: { count?: number; language?: Language 
     ...{ client, list, guarded, access, screens, actions },
     shownLanguage: page.shown,
     openProfile: cards.openProfile,
+    saveLanguage: languages.chooseFor,
     markUnknown: cards.markUnknown,
   });
   return { storage, list, screens, fake, page, cards, languages, adding };

@@ -30,7 +30,7 @@ import {
 import { countRows } from "./support/rows.ts";
 import { test as base, expect, type StepwiseServer, startServer } from "./support/server.ts";
 import { refuseLists } from "./support/storage.ts";
-import type { Recorder } from "./support/test.ts";
+import { type Recorder, withoutOrigin } from "./support/test.ts";
 
 const players = "/api/v1/players";
 const me = `${players}/me`;
@@ -550,7 +550,7 @@ test("map: after replaced answers that are no list, without a network and withou
     await control(page, "back").click();
   }
   expect(asked(recorder)).toEqual([`GET ${listPath("explorer")}`, `GET ${me}`]);
-  expect(await page.content()).not.toContain("502");
+  expect(withoutOrigin(page, await page.content())).not.toContain("502");
 });
 
 for (const way of ["mouse", "touch", "keyboard"] as const) {

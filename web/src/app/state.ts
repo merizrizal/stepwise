@@ -196,6 +196,7 @@ export function appState(browser: PageWindow, client: ApiClient): AppState {
     actions,
     shownLanguage: language.shown,
     openProfile: cards.openProfile,
+    saveLanguage: languages.chooseFor,
     markUnknown: cards.markUnknown,
   });
   const removing = profileRemoving({ client, list, screens, actions, cards, languages, codes });

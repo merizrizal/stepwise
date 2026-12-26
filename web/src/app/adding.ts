@@ -64,7 +64,9 @@ export interface AddingEnd {
 
 export interface ProfileAdding {
   // To be called by a tap only, and never by rendering, a reload or a timer (WR-S3).
-  // Both read the screen and the language at the moment of the call. Neither rejects.
+  // Both read the screen at the moment of the call. Neither rejects.
+  // A creation sends the language that is shown at the tap. If the child has chosen the
+  // other one by the time the new profile opens, it opens in that one, which is then saved.
   create(): Promise<AddingEnd>;
   // The code is in no result and is not kept.
   recover(code: string): Promise<AddingEnd>;
@@ -86,6 +88,8 @@ export interface AddingParts {
   // Opens a profile with the data that the server has just given, and changes the
   // screen at once. Only called while the child is still on the screen of the tap.
   readonly openProfile: (profile: ProfileHandle, data: Profile) => void;
+  // Saves a language with a profile that is about to open, which then opens in it.
+  readonly saveLanguage: (profile: ProfileHandle, language: Language) => void;
   // Marks the card of a profile that the server does not know (WR-P5), and leaves the
   // screen as it is.
   readonly markUnknown: (profile: ProfileHandle) => void;
@@ -183,7 +187,14 @@ export function profileAdding(parts: AddingParts): ProfileAdding {
       return add(
         waits.creation,
         () => client.createProfile(language),
-        ({ profile, nickname, avatar }) => openProfile(profile, { nickname, avatar, language }),
+        ({ profile, nickname, avatar }) => {
+          // Before the opening, so that the screen never goes back to the language of the tap.
+          const chosen = parts.shownLanguage();
+          if (chosen !== language) {
+            parts.saveLanguage(profile, chosen);
+          }
+          openProfile(profile, { nickname, avatar, language });
+        },
       );
     },
 

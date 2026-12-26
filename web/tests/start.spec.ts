@@ -9,12 +9,14 @@ import type { Page, Response, Route } from "@playwright/test";
 import { type Language, languages } from "../src/keys.ts";
 import { nicknameWord } from "../src/text.ts";
 import { type PictureName, type Text, translations } from "../src/translations.ts";
+import { holdAnswers } from "./support/held.ts";
 import { listOf, makeProfiles, openWithList, storedList } from "./support/profiles.ts";
 import { countRows } from "./support/rows.ts";
 import { expect, test } from "./support/server.ts";
-import type { Recorder } from "./support/test.ts";
+import { type Recorder, withoutOrigin } from "./support/test.ts";
 
 const players = "/api/v1/players";
+const me = `${players}/me`;
 const inLanguage = (language: Language) => JSON.stringify({ language });
 
 const control = (page: Page, name: PictureName, language: Language = "id") =>
@@ -74,8 +76,10 @@ const isInStorage = (page: Page, text: string) =>
     return all.toLowerCase().includes(wanted.toLowerCase());
   }, text);
 const isInPage = async (page: Page, text: string) =>
-  [await page.content(), await page.title(), page.url(), await page.innerText("body")]
-    .join("\n")
+  withoutOrigin(
+    page,
+    [await page.content(), await page.title(), page.url(), await page.innerText("body")].join("\n"),
+  )
     .toLowerCase()
     .includes(text.toLowerCase());
 
@@ -220,6 +224,52 @@ test("start: a creation has the language that is shown at the tap", async ({
   }
   expect(creations(recorder)).toEqual(["id", "en", "id"].map((one) => inLanguage(one as Language)));
   expect(countRows(server).players).toBe(3);
+});
+
+test("start: a language chosen while the answer of a creation is delayed stays, and is saved once with the new player", async ({
+  page,
+  server,
+  recorder,
+}) => {
+  const held = await holdAnswers(page, players, "POST");
+  await page.goto("/");
+  await control(page, "play").click();
+  await expect.poll(() => held.count()).toBe(1);
+  await choice(page, "en").click();
+  await expect(control(page, "play", "en")).toBeVisible();
+  expect(countCalls(recorder)).toBe(1);
+  // Each language that the page leaves from now on, also when it is there for a moment only.
+  await page.evaluate(() => {
+    const left: (string | null)[] = [];
+    Reflect.set(window, "languagesLeft", left);
+    new MutationObserver((records) => {
+      left.push(...records.map(({ oldValue }) => oldValue));
+    }).observe(document.documentElement, { attributeFilter: ["lang"], attributeOldValue: true });
+  });
+
+  await held.release();
+  const { player_id: id, nickname } = held.bodies[0] ?? {};
+  await expectOpened(page, String(nickname), "en");
+  const savedLanguage = async () => {
+    const answer = await fetch(`${server.origin}${me}`, {
+      headers: { Authorization: `Bearer ${id}` },
+    });
+    return (await answer.json()).language;
+  };
+  await expect.poll(savedLanguage).toBe("en");
+  await waitForCreations(page);
+  await expectOpened(page, String(nickname), "en");
+  expect(await page.evaluate(() => window.localStorage.getItem("stepwise.language"))).toBe("en");
+  expect(await page.evaluate(() => Reflect.get(window, "languagesLeft"))).toEqual([]);
+  expect(creations(recorder)).toEqual([inLanguage("id")]);
+  expect(recorder.sent("PATCH", me)).toEqual([inLanguage("en")]);
+  expect(countRows(server).players).toBe(1);
+
+  // The next start and the next opening have it as well.
+  await page.reload();
+  await page.getByRole("listitem").getByRole("button").first().click();
+  await expectOpened(page, String(nickname), "en");
+  expect(recorder.sent("PATCH", me)).toHaveLength(1);
 });
 
 test("start: the recovery code of a creation is stored nowhere and shown nowhere", async ({

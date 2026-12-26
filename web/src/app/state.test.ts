@@ -212,6 +212,57 @@ test("state: a creation goes through all modules and opens the pathway choice", 
   assert.equal(one.page.storage.content()[listKey], listOf(2));
 });
 
+test("state: a language chosen during a creation stays from then on, and is saved with the new player like a choice in the settings", async () => {
+  const known = { kind: "success", data: profile("en") } as const;
+  const refused = { kind: "refused", code: "invalid_language" } as const;
+  const notKnown = { kind: "not-known" } as const;
+  for (const outcome of [known, refused, lost, notKnown]) {
+    const one = open({ count: 1 });
+    one.app.listen(drawAtOnce);
+    const end = one.app.adding.create();
+    await nextTurn();
+    one.app.languages.choose("en");
+    // Every language that is shown or stored from now on.
+    const seen = new Set<unknown>();
+    const look = () => {
+      seen.add(one.app.language.shown());
+      seen.add(one.page.document.documentElement.lang);
+      seen.add(one.page.storage.values.get(languageKey));
+    };
+    for (const part of [one.app.language, one.app.screens, one.app.actions, one.app.cards]) {
+      part.onChange(look);
+    }
+    one.fake.answer("createProfile", {
+      kind: "success",
+      data: { profile: b, nickname: "calm", avatar: "owl" },
+    });
+    assert.equal((await end).result.kind, "stored");
+    look();
+    assert.deepEqual([place(one), one.app.screens.shown().profile], ["pathway", b]);
+    const saves = () => one.fake.calls.filter(({ name }) => name === "saveLanguage");
+    assert.deepEqual(
+      saves().map(({ given }) => given),
+      [[b, "en"]],
+      outcome.kind,
+    );
+
+    one.fake.answer("saveLanguage", outcome);
+    await nextTurn();
+    look();
+    assert.deepEqual([...seen], ["en"], outcome.kind);
+    assert.equal(saves().length, 1);
+    assert.equal(place(one), outcome === notKnown ? "start" : "pathway");
+    assert.equal(one.app.languages.isNotSaved(b), outcome === refused || outcome === lost);
+    assert.equal(one.page.storage.content()[listKey], listOf(2));
+    if (outcome === refused) {
+      // The next opening has the language of the server (WR-L6).
+      show(one, "start");
+      await one.app.cards.open(b);
+      assert.equal(one.app.language.shown(), "id");
+    }
+  }
+});
+
 test("state: the shown list is the same object until something in it differs", () => {
   const one = open();
   const first = one.app.shownList.read();

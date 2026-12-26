@@ -20,7 +20,7 @@ import {
 } from "./support/profiles.ts";
 import { countRows } from "./support/rows.ts";
 import { expect, type StepwiseServer, test } from "./support/server.ts";
-import type { Recorder } from "./support/test.ts";
+import { type Recorder, withoutOrigin } from "./support/test.ts";
 
 const me = "/api/v1/players/me";
 const { pictures: names, pathways: words, languages: ownNames, settings: texts } = translations;
@@ -424,7 +424,7 @@ test("language: after replaced answers that are no success and without an answer
     expect(await savedLanguage(server, entry), name).toBe(language);
     before = language;
   }
-  expect(await page.content()).not.toContain("502");
+  expect(withoutOrigin(page, await page.content())).not.toContain("502");
   expect(countRows(server)).toEqual({ players: 1, progress: 0 });
 });
 

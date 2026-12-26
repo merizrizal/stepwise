@@ -54,6 +54,9 @@ export interface LanguageSaving {
   // A tap on the switch. Without an open profile it sends nothing (WR-L5). During a
   // running save the choice is kept, and only the last one is sent afterwards (WR-L6).
   choose(language: Language): void;
+  // For a choice that the child made before this profile was there. The screen shows it
+  // already, so this only saves it, as choose() does for the open profile.
+  chooseFor(profile: ProfileHandle, language: Language): void;
   // Whether the open profile has another language on the server than the one that was
   // chosen, or perhaps has. To be asked for the profile that the screen belongs to.
   isNotSaved(profile: ProfileHandle): boolean;
@@ -164,6 +167,8 @@ export function languageSaving(parts: LanguageSavingParts): LanguageSaving {
         save(profile, language);
       }
     },
+
+    chooseFor: save,
 
     isNotSaved: (profile) => choices.get(profile)?.notSaved ?? false,
 
