@@ -3,10 +3,17 @@
 // language and a repeated key.
 
 import type { AvatarKey, Language, NicknameKey, Pathway } from "./keys.ts";
+import type { BlockType } from "./play/program.ts";
 
 export type Text = Record<Language, string>;
 
 export type ErrorText = "general" | "recoveryFailed" | "rateLimited" | "recoveryBlocked";
+
+// A reading or a run of a level that the server refuses (GR-C4).
+export type LevelRefusalText = "levelGone" | "levelLocked" | "levelChanged";
+
+// The drawings made for those refusals. A locked level has the picture of the map.
+export type LevelRefusalPictureName = "levelGone" | "levelChanged";
 
 export type ExplanationText =
   "full" | "noStorage" | "newer" | "newerAndNotSaved" | "damaged" | "notSaved" | "notSavedForNewer";
@@ -73,6 +80,9 @@ type Translations = {
   neutral: Record<"nickname" | "avatar", Text>;
   languages: Record<Language, Text>;
   errors: Record<ErrorText, Text>;
+  levelRefusals: Record<LevelRefusalText, Text>;
+  levelRefusalPictures: Record<LevelRefusalPictureName, Text>;
+  previewWords: Record<BlockType, Text>;
   cards: Record<CardText, Text>;
   deletion: Record<DeletionText, Text>;
   explanations: Record<ExplanationText, Text>;
@@ -169,6 +179,28 @@ export const translations: Translations = {
       id: "Kode belum bisa diperiksa sekarang. Coba lagi nanti, ya.",
       en: "Codes cannot be checked right now. Please try again later.",
     },
+  },
+  // They say what happened and no more. None asks for another try, because the same call
+  // would be refused again (GR-R4). A group of its own, so that the owner's approval of the
+  // group "errors" stays.
+  levelRefusals: {
+    levelGone: { id: "Level ini sudah tidak ada.", en: "This level is not there any more." },
+    levelLocked: { id: "Level ini sekarang terkunci.", en: "This level is locked now." },
+    levelChanged: { id: "Level ini sudah berubah.", en: "This level has changed." },
+  },
+  // What a screen reader says for the pictures made for those refusals. A group of its own,
+  // so that the owner's approval of the group "pictures" stays.
+  levelRefusalPictures: {
+    levelGone: { id: "Level hilang", en: "Missing level" },
+    levelChanged: { id: "Level berubah", en: "Changed level" },
+  },
+  // The words of the code preview. They are code, so each is the same in both languages on
+  // purpose (GR-V3).
+  previewWords: {
+    move: { id: "move", en: "move" },
+    turn_left: { id: "turn_left", en: "turn_left" },
+    turn_right: { id: "turn_right", en: "turn_right" },
+    repeat: { id: "repeat", en: "repeat" },
   },
   // On the card of a player, and in the question before a card is taken away. They speak
   // of the card, because that is all that goes, and none of them sounds like a lock

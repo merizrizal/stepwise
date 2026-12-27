@@ -27,6 +27,8 @@ export class FakeClient {
     makeNewCode: (...given) => this.#send("makeNewCode", given),
     deleteProfile: (...given) => this.#send("deleteProfile", given),
     readLevels: (...given) => this.#send("readLevels", given),
+    readLevel: (...given) => this.#send("readLevel", given),
+    runProgram: (...given) => this.#send("runProgram", given),
     checkHealth: (...given) => this.#send("checkHealth", given),
   };
 

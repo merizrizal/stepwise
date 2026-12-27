@@ -40,8 +40,8 @@ const rules: readonly Rule[] = [
   { name: "a cookie", pattern: /\bcookie(?:Store)?\b/, only: [] },
   { name: "the environment", pattern: /\bimport\s*\.\s*meta\s*\.\s*env\b/, only: [] },
   { name: "a file for tests", pattern: /["'`][^"'`\n]*(?:\/fakes|\.test)\.ts["'`]/, only: [] },
-  { name: "one level", pattern: /\/levels\//, only: [], inComments: true },
-  { name: "a run", pattern: /\/runs\b/, only: [], inComments: true },
+  { name: "one level", pattern: /\/levels\//, only: [client], inComments: true },
+  { name: "a run", pattern: /\/runs\b/, only: [client], inComments: true },
   { name: "a solution", pattern: /solution/i, only: [], inComments: true },
 ];
 
@@ -158,7 +158,9 @@ test("a planted console line, cookie, setting, test file or forbidden address is
     ['import { FakeClock } from "../storage/fakes.ts";', "a file for tests"],
     ['import "../storage/profiles.test.ts";', "a file for tests"],
     ['const address = "/api/v1/levels/".concat(level);', "one level"],
+    ["// Reads /api/v1/levels/ for one level.", "one level"],
     ['const address = "/api/v1/runs";', "a run"],
+    ["// Sends to /api/v1/runs.", "a run"],
     ["const { solution } = level;", "a solution"],
     ["// Shows the solution.", "a solution"],
   ] as const) {
@@ -192,6 +194,8 @@ test("a moved or an emptied module is found", () => {
     `${client}: no longer has idOfHandle`,
     `${client}: no longer has handleOfId`,
     `${client}: no longer has the credential`,
+    `${client}: no longer has one level`,
+    `${client}: no longer has a run`,
   ]);
   const commented = new Map([...sources, [guards, "// putBack"]]);
   assert.deepEqual(check(commented), [`${guards}: no longer has putBack`]);

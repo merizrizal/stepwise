@@ -132,10 +132,56 @@ test("an unknown code, HTML, an empty body and no answer give the general text",
   }
 });
 
-test("wrong, try later and not checked have different texts", () => {
+test("a level that is gone, locked or changed has a text of its own", () => {
   for (const language of languages) {
-    const texts = Object.values(translations.errors).map((text) => text[language]);
-    assert.equal(new Set(texts).size, 4);
+    const { levelGone, levelLocked, levelChanged } = translations.levelRefusals;
+    assert.deepEqual(
+      [
+        errorText({ kind: "refused", code: "unknown_level" }, language),
+        errorText({ kind: "refused", code: "level_locked" }, language),
+        errorText({ kind: "refused", code: "level_version_outdated" }, language),
+      ],
+      [levelGone[language], levelLocked[language], levelChanged[language]],
+    );
+    // A refused program is no matter of the level, and keeps the general text (P5-V25).
+    assert.equal(
+      errorText({ kind: "refused", code: "invalid_program" }, language),
+      translations.errors.general[language],
+    );
+  }
+});
+
+// The two groups that hold the texts of a failed call.
+const failureGroups = [translations.errors, translations.levelRefusals];
+
+test("the seven texts of a failed call all differ", () => {
+  for (const language of languages) {
+    const texts = failureGroups.flatMap((group) =>
+      Object.values(group).map((text) => text[language]),
+    );
+    assert.equal(texts.length, 7);
+    assert.equal(new Set(texts).size, 7);
+  }
+});
+
+// The same call would be refused again, so nothing about a level asks for another try (GR-R4).
+const anotherTry =
+  /\b(?:try|again|later|retry|coba|cobalah|mencoba|dicoba|ulangi|nanti)\b|\b(?:buka|main|mainkan|kirim|jalankan) lagi\b/i;
+
+test("no text of a refused level asks or promises anything of another try", () => {
+  for (const [name, text] of Object.entries(translations.levelRefusals)) {
+    for (const language of languages) {
+      assert.doesNotMatch(text[language], anotherTry, `${name} ${language}`);
+    }
+  }
+  for (const text of [
+    "This level has changed. Try again.",
+    "You can try again.",
+    "Kamu bisa mencoba lagi.",
+    "Mainkan lagi, ya.",
+    "Please come back later.",
+  ]) {
+    assert.match(text, anotherTry, text);
   }
 });
 
@@ -160,7 +206,7 @@ function findTechnical(text: string): string[] {
 }
 
 test("no text holds a code, a digit or a technical word", () => {
-  for (const [name, text] of Object.entries(translations.errors)) {
+  for (const [name, text] of failureGroups.flatMap((group) => Object.entries(group))) {
     for (const language of languages) {
       assert.deepEqual(findTechnical(text[language]), [], `${name} ${language}`);
     }

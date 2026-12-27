@@ -3,10 +3,12 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { inspect } from "node:util";
+import type { Program } from "../play/program.ts";
 import { FakeClock } from "../storage/fakes.ts";
 import { handleOfId, idOfHandle, type ProfileHandle } from "../storage/profiles.ts";
 import { type ApiClient, apiClient, type Send } from "./client.ts";
 import type { Outcome } from "./outcome.ts";
+import type { JudgedRun, Level, TraceStep } from "./play-answers.ts";
 
 const id = "0123456789abcdef".repeat(2);
 const newId = "fedcba9876543210".repeat(2);
@@ -77,6 +79,47 @@ const shown = { nickname: "sunny", avatar: "fox", language: "en" };
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers });
 
+// One level as the server writes it and as the app reads it. Its version is not 1.
+const levelId = "builder-01";
+const levelBody = {
+  schema_version: 1,
+  id: levelId,
+  version: 3,
+  pathway: "builder",
+  grid: { width: 6, height: 6 },
+  walls: [{ x: 2, y: 1 }],
+  start: { x: 0, y: 0, direction: "east" },
+  goal: { x: 5, y: 0 },
+  allowed_blocks: ["move", "turn_left", "turn_right", "repeat"],
+  nesting_allowed: true,
+  max_blocks: 20,
+};
+const level: Level = {
+  id: levelId,
+  version: 3,
+  pathway: "builder",
+  grid: { width: 6, height: 6 },
+  walls: [{ x: 2, y: 1 }],
+  start: { x: 0, y: 0, direction: "east" },
+  goal: { x: 5, y: 0 },
+  allowedBlocks: ["move", "turn_left", "turn_right", "repeat"],
+  nestingAllowed: true,
+  maxBlocks: 20,
+  starTarget: null,
+};
+
+// One run of a program on that level.
+const program: Program = { blocks: [{ type: "move" }] };
+const step: TraceStep = {
+  step: 1,
+  block: [0],
+  event: "moved",
+  position: { x: 1, y: 0 },
+  direction: "east",
+};
+const runBody = { outcome: "ended_short", star: false, block_count: 1, steps: [step] };
+const judged: JudgedRun = { outcome: "ended_short", star: false, blockCount: 1, steps: [step] };
+
 const calls: readonly Call[] = [
   {
     name: "createProfile",
@@ -145,6 +188,25 @@ const calls: readonly Call[] = [
     data: { pathway: "builder", levels: [] },
   },
   {
+    name: "readLevel",
+    start: (client, ending) => client.readLevel(profile, levelId, ending),
+    method: "GET",
+    address: "/api/v1/levels/builder-01",
+    bearer: true,
+    answer: () => json(200, levelBody),
+    data: level,
+  },
+  {
+    name: "runProgram",
+    start: (client) => client.runProgram(profile, level, program),
+    method: "POST",
+    address: "/api/v1/runs",
+    bearer: true,
+    body: '{"level_id":"builder-01","level_version":3,"program":{"blocks":[{"type":"move"}]}}',
+    answer: () => json(200, runBody),
+    data: judged,
+  },
+  {
     name: "checkHealth",
     start: (client, ending) => client.checkHealth(ending),
     method: "GET",
@@ -155,9 +217,9 @@ const calls: readonly Call[] = [
   },
 ];
 
-// A creation and a recovery cannot be ended by their caller.
+// A creation, a recovery and a run cannot be ended by their caller.
 const endableCalls = calls.filter(
-  ({ name }) => name !== "createProfile" && name !== "recoverProfile",
+  ({ name }) => name !== "createProfile" && name !== "recoverProfile" && name !== "runProgram",
 );
 
 const limitOf = ({ method }: Call) => (method === "GET" ? 15_000 : 25_000);
@@ -205,9 +267,9 @@ function watch(running: Promise<Outcome<unknown>>): { outcome: Outcome<unknown> 
   return seen;
 }
 
-test("the client has the eight calls of the shell and nothing else", () => {
+test("the client has ten calls and nothing else", () => {
   const { client } = setUp(never);
-  assert.equal(calls.length, 8);
+  assert.equal(calls.length, 10);
   assert.deepEqual(Object.keys(client).sort(), calls.map(({ name }) => name).sort());
 });
 
@@ -258,6 +320,49 @@ test("the language, the code and the pathway of a call are those that were given
   );
 });
 
+test("the ID of a level is encoded, so that it stays one part of the address", () => {
+  const { server, client } = setUp(never);
+  for (const odd of ["a/b", "a?b=1", "a#b", "a%2Fb"]) {
+    void client.readLevel(profile, odd);
+  }
+  assert.deepEqual(
+    server.sent.map(({ address }) => address),
+    [
+      "/api/v1/levels/a%2Fb",
+      "/api/v1/levels/a%3Fb%3D1",
+      "/api/v1/levels/a%23b",
+      "/api/v1/levels/a%252Fb",
+    ],
+  );
+});
+
+test("the body of a run has the level, its version and the program, and nothing beside them", () => {
+  const { server, client } = setUp(never);
+  // Members that no level and no program has, as an object of a caller could carry them.
+  const read = { ...level, version: 7, position: 2 };
+  const move = { type: "move", note: "kept out", count: 3, body: [] } as const;
+  const repeat = { type: "repeat", count: 2, body: [move], note: "kept out" } as const;
+  const extended = { blocks: [repeat, move], note: "kept out" };
+  void client.runProgram(profile, read, extended);
+  assert.equal(
+    server.sent[0]?.options.body,
+    '{"level_id":"builder-01","level_version":7,"program":{"blocks":' +
+      '[{"type":"repeat","count":2,"body":[{"type":"move"}]},{"type":"move"}]}}',
+  );
+});
+
+test("the answer of a level or a run is read against what was asked for and sent", async () => {
+  const other = setUp(async () => json(200, levelBody));
+  assert.deepEqual(await other.client.readLevel(profile, "builder-02"), { kind: "lost" });
+  // A block that the program does not have, and a cell outside the grid of the level.
+  for (const changes of [{ block: [1] }, { position: { x: 6, y: 0 } }]) {
+    const wrong = { ...runBody, steps: [{ ...step, ...changes }] };
+    const { client } = setUp(async () => json(200, wrong));
+    const outcome = await client.runProgram(profile, level, program);
+    assert.deepEqual(outcome, { kind: "lost" }, JSON.stringify(changes));
+  }
+});
+
 test("the three open calls carry no ID, and no call has one outside the header", async () => {
   assert.deepEqual(
     calls.filter(({ bearer }) => !bearer).map(({ name }) => name),
@@ -299,7 +404,9 @@ test("each call has a route of the server with the same need for a bearer", (t) 
   const source = readFileSync(new URL("../../../internal/api/server.go", import.meta.url), "utf8");
   const routes = readRoutes(source);
   for (const { name, method, address, bearer } of calls) {
-    const path = address.replace("/builder/", "/{pathway}/");
+    const path = address
+      .replace("/builder/", "/{pathway}/")
+      .replace(`/levels/${levelId}`, "/levels/{id}");
     assert.deepEqual(
       routes.filter((route) => route.method === method && route.path === path),
       [{ method, path, bearer }],
@@ -479,7 +586,7 @@ test("an answer just before the limit counts, and one after it changes nothing",
 });
 
 test("the caller can end a call, before the headers and during the body", async () => {
-  assert.equal(endableCalls.length, 6);
+  assert.equal(endableCalls.length, 7);
   for (const call of endableCalls) {
     for (const answer of [never, async () => cutBody(call.answer().status)]) {
       const { server, clock, client } = setUp(answer);
@@ -518,6 +625,14 @@ test("a creation and a recovery take no signal", () => {
   void client.recoverProfile(code, signal);
   assert.equal(client.createProfile.length, 1);
   assert.equal(client.recoverProfile.length, 1);
+});
+
+test("a run takes no signal", () => {
+  const { client } = setUp(never);
+  const { signal } = new AbortController();
+  // @ts-expect-error A run is not ended when the child leaves.
+  void client.runProgram(profile, level, program, signal);
+  assert.equal(client.runProgram.length, 3);
 });
 
 test("a finished call leaves the signal of its caller alone", async () => {
@@ -581,6 +696,8 @@ test("an object that is no handle gets no request", async () => {
     client.makeNewCode(madeUp),
     client.deleteProfile(madeUp),
     client.readLevels(madeUp, "explorer"),
+    client.readLevel(madeUp, levelId),
+    client.runProgram(madeUp, level, program),
   ]) {
     assert.deepEqual(await running, { kind: "lost" });
   }

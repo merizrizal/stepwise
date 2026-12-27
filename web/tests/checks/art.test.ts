@@ -19,12 +19,20 @@ import {
   avatarPicture,
   avatarPictures,
   cueOf,
+  levelRefusalPictures,
+  levelRefusalSigns,
   neutralPicture,
   pathwayPictures,
   pictures,
 } from "../../src/art/index.ts";
 import { type AvatarKey, avatarKeys, languages, type Pathway, pathways } from "../../src/keys.ts";
-import { type ErrorText, type PictureName, translations } from "../../src/translations.ts";
+import {
+  type ErrorText,
+  type LevelRefusalPictureName,
+  type LevelRefusalText,
+  type PictureName,
+  translations,
+} from "../../src/translations.ts";
 
 const art = new URL("../../src/art/", import.meta.url);
 // The page icon belongs to index.html and is not in the index.
@@ -55,10 +63,9 @@ const wanted: [path: string, address: string][] = [
     `pathways/${key}.svg`,
     address,
   ]),
-  ...Object.entries(pictures).map(([name, address]): [string, string] => [
-    `pictures/${fileName(name)}.svg`,
-    address,
-  ]),
+  ...Object.entries({ ...pictures, ...levelRefusalPictures }).map(
+    ([name, address]): [string, string] => [`pictures/${fileName(name)}.svg`, address],
+  ),
   ...dottedCues.map((mark): [string, string] => [`cues/${mark}.svg`, cueOf(mark).picture]),
   ["neutral.svg", neutralPicture],
 ];
@@ -154,8 +161,9 @@ test("art: a key without a picture is a type error", () => {
     Record<AvatarKey, string>,
     Record<Pathway, string>,
     Record<PictureName, string>,
-  ] = [avatarPictures, pathwayPictures, pictures];
-  assert.equal(complete.length, 3);
+    Record<LevelRefusalPictureName, string>,
+  ] = [avatarPictures, pathwayPictures, pictures, levelRefusalPictures];
+  assert.equal(complete.length, 4);
 
   const { fox: _, ...otherAvatars } = avatarPictures;
   // @ts-expect-error The fox is missing.
@@ -166,7 +174,11 @@ test("art: a key without a picture is a type error", () => {
   const { play: ___, ...otherPictures } = pictures;
   // @ts-expect-error The picture for playing is missing.
   const all: Record<PictureName, string> = otherPictures;
+  const { levelGone: ____, ...otherRefusals } = levelRefusalPictures;
+  // @ts-expect-error The picture for a level that is gone is missing.
+  const refusals: Record<LevelRefusalPictureName, string> = otherRefusals;
   assert.ok(!("fox" in avatars || "builder" in bothPathways || "play" in all));
+  assert.ok(!("levelGone" in refusals));
 });
 
 test("art: a known avatar key gives its own picture, and any other the neutral one", () => {
@@ -392,9 +404,12 @@ function checkName(name: string): string[] {
   ];
 }
 
+// The two groups of picture names. A name has to be its own in both.
+const pictureNames = { ...translations.pictures, ...translations.levelRefusalPictures };
+
 test("art: every picture has a short name of its own in both languages", (t) => {
   for (const language of languages) {
-    const names = Object.values(translations.pictures).map((text) => text[language]);
+    const names = Object.values(pictureNames).map((text) => text[language]);
     for (const name of names) {
       assert.deepEqual(checkName(name), [], name);
     }
@@ -408,7 +423,16 @@ test("art: every picture has a short name of its own in both languages", (t) => 
     assert.notEqual(translations.neutral.avatar[language], "");
   }
   assert.deepEqual(Object.keys(pictures).sort(), Object.keys(translations.pictures).sort());
-  t.diagnostic(`names: ${Object.keys(translations.pictures).length} in each language`);
+  assert.deepEqual(
+    Object.keys(levelRefusalPictures).sort(),
+    Object.keys(translations.levelRefusalPictures).sort(),
+  );
+  // No key is in both lists, so none of the names above hides another one.
+  assert.equal(
+    Object.keys(pictureNames).length,
+    Object.keys(pictures).length + Object.keys(levelRefusalPictures).length,
+  );
+  t.diagnostic(`names: ${Object.keys(pictureNames).length} in each language`);
 });
 
 test("art: a name that is too long, technical or gives a reason is found", () => {
@@ -421,7 +445,7 @@ test("art: a name that is too long, technical or gives a reason is found", () =>
 
 // What each picture is for. A new screen, state, reason or notice without a picture is a
 // type error here. The keys of the inner tables are words for a reader only.
-type Shown = PictureName | "neutral" | Pathway;
+type Shown = PictureName | LevelRefusalPictureName | "neutral" | Pathway;
 type Uses<Key extends string> = Readonly<Record<Key, readonly [Shown, ...Shown[]]>>;
 
 // The state "known" has the avatar of the profile.
@@ -441,11 +465,14 @@ const notSent: Uses<Exclude<NotSentReason, "running" | "left">> = {
   "newer-data": ["reload", "goOn"],
 };
 
-const failures: Uses<ErrorText> = {
+const failures: Uses<ErrorText | LevelRefusalText> = {
   general: ["generalError", "tryAgain"],
   recoveryFailed: ["codeNotWorking"],
   rateLimited: ["later"],
   recoveryBlocked: ["later"],
+  levelGone: ["levelGone"],
+  levelLocked: ["levelLocked"],
+  levelChanged: ["levelChanged"],
 };
 
 const lostAnswers: Uses<"a creation" | "a recovery" | "a new code" | "a deletion"> = {
@@ -530,12 +557,30 @@ test("art: each action and message of every screen has a picture", (t) => {
   ];
   const used = new Set(tables.flatMap((uses) => Object.values(uses).flat()));
   // A later screen may bring a picture that these tables do not know.
-  const others = [...Object.keys(pictures), ...pathways, "neutral"].filter(
+  const others = [...Object.keys(pictureNames), ...pathways, "neutral"].filter(
     (name) => !new Set<string>(used).has(name),
   );
   const count = tables.reduce((sum, uses) => sum + Object.keys(uses).length, 0);
   t.diagnostic(`actions, messages and states: ${count}, pictures used: ${used.size}`);
   t.diagnostic(`pictures that are not in these tables: ${others.join(", ") || "none"}`);
+});
+
+test("art: gone, locked and changed each have a picture and a name of their own", () => {
+  const signs = Object.entries(levelRefusalSigns);
+  assert.deepEqual(
+    signs.map(([text]) => text),
+    Object.keys(translations.levelRefusals),
+  );
+  // Each sign is what the table above says for its text, with the name of that very picture.
+  for (const [text, sign] of signs) {
+    const [picture] = failures[text as LevelRefusalText];
+    assert.equal(pathOf(sign.picture), `pictures/${fileName(picture)}.svg`, text);
+    assert.equal(sign.name, pictureNames[picture as keyof typeof pictureNames], text);
+  }
+  assert.equal(new Set(signs.map(([, sign]) => sign.picture)).size, 3);
+  for (const language of languages) {
+    assert.equal(new Set(signs.map(([, sign]) => sign.name[language])).size, 3);
+  }
 });
 
 test("art: what must not be taken for something else has a picture of its own", () => {

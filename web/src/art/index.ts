@@ -8,7 +8,13 @@
 // The names of the pictures, in both languages, are in translations.ts.
 
 import type { AvatarKey, Pathway } from "../keys.ts";
-import { type PictureName, type Text, translations } from "../translations.ts";
+import {
+  type LevelRefusalPictureName,
+  type LevelRefusalText,
+  type PictureName,
+  type Text,
+  translations,
+} from "../translations.ts";
 
 // A key without a picture is a type error, here and in the next two lists.
 export const avatarPictures: Readonly<Record<AvatarKey, string>> = {
@@ -77,6 +83,13 @@ export const pictures: Readonly<Record<PictureName, string>> = {
   cue: new URL("./pictures/cue.svg", import.meta.url).href,
 };
 
+// The drawings made for a refused level. Their names have a group of their own in
+// translations.ts.
+export const levelRefusalPictures: Readonly<Record<LevelRefusalPictureName, string>> = {
+  levelGone: new URL("./pictures/level-gone.svg", import.meta.url).href,
+  levelChanged: new URL("./pictures/level-changed.svg", import.meta.url).href,
+};
+
 // For a profile that cannot be read now, and for an avatar key that this version does not
 // know (WR-P4, WR-P6).
 export const neutralPicture = new URL("./neutral.svg", import.meta.url).href;
@@ -130,6 +143,18 @@ export const signs = {
   ) as Record<PictureName, Sign>),
   neutral: { picture: neutralPicture, name: translations.neutral.avatar },
 } as const satisfies Readonly<Record<string, Sign>>;
+
+const refusalSignOf = (name: LevelRefusalPictureName): Sign => ({
+  picture: levelRefusalPictures[name],
+  name: translations.levelRefusalPictures[name],
+});
+
+// The sign beside each text of a refused level, by the name of the text (GR-C4).
+export const levelRefusalSigns: Readonly<Record<LevelRefusalText, Sign>> = {
+  levelGone: refusalSignOf("levelGone"),
+  levelLocked: signs.levelLocked,
+  levelChanged: refusalSignOf("levelChanged"),
+};
 
 // The cue with its name, for example "Tanda 3".
 export function cueSign(mark: number): Sign & Cue {

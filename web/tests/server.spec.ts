@@ -52,6 +52,13 @@ function dataOf<T>(outcome: Outcome<T>): T {
 
 const newProfile = async (client: ApiClient) => dataOf(await client.createProfile("id")).profile;
 
+// The one level of each pathway in the server's own tree. A straight way leads from the
+// upper left cell to the goal, and neither level has a star target.
+const ownLevels = {
+  explorer: { side: 5, wall: { x: 2, y: 1 }, maxBlocks: 12 },
+  builder: { side: 6, wall: { x: 3, y: 1 }, maxBlocks: 20 },
+} as const;
+
 const isRunning = (pid: number) => {
   try {
     return process.kill(pid, 0);
@@ -103,9 +110,42 @@ testWithoutPage(
     expect(await call("readProfile")(profile)).toEqual(changed);
     for (const pathway of ["explorer", "builder"] as const) {
       const level = { version: 1, position: 1, state: "current", star: false, bestBlocks: null };
+      // The list comes before the run, because a run changes the progress.
       expect(await call("readLevels")(profile, pathway)).toEqual({
         kind: "success",
         data: { pathway, levels: [{ id: `${pathway}-straight-run`, ...level }] },
+      });
+      const { side, wall, maxBlocks } = ownLevels[pathway];
+      const read = dataOf(await call("readLevel")(profile, `${pathway}-straight-run`));
+      expect(read).toEqual({
+        id: `${pathway}-straight-run`,
+        version: 1,
+        pathway,
+        grid: { width: side, height: side },
+        walls: [wall],
+        start: { x: 0, y: 0, direction: "east" },
+        goal: { x: side - 1, y: 0 },
+        allowedBlocks: ["move", "turn_left", "turn_right"],
+        nestingAllowed: false,
+        maxBlocks,
+        starTarget: null,
+      });
+      const moves = side - 1;
+      const blocks = Array.from({ length: moves }, () => ({ type: "move" as const }));
+      expect(await call("runProgram")(profile, read, { blocks })).toEqual({
+        kind: "success",
+        data: {
+          outcome: "reached_goal",
+          star: false,
+          blockCount: moves,
+          steps: blocks.map((_, at) => ({
+            step: at + 1,
+            block: [at],
+            event: at === moves - 1 ? "reached_goal" : "moved",
+            position: { x: at + 1, y: 0 },
+            direction: "east",
+          })),
+        },
       });
     }
     const { recoveryCode } = dataOf(await call("makeNewCode")(profile));
@@ -122,7 +162,11 @@ testWithoutPage(
       "PATCH /api/v1/players/me",
       "GET /api/v1/players/me",
       "GET /api/v1/pathways/explorer/levels",
+      "GET /api/v1/levels/explorer-straight-run",
+      "POST /api/v1/runs",
       "GET /api/v1/pathways/builder/levels",
+      "GET /api/v1/levels/builder-straight-run",
+      "POST /api/v1/runs",
       "POST /api/v1/players/me/recovery-code",
       "POST /api/v1/players/recover",
       "DELETE /api/v1/players/me",
@@ -136,10 +180,15 @@ testWithoutPage(
     const { client } = clientOf(server.origin);
     const [profile, other] = [await newProfile(client), await newProfile(client)];
     expect((await client.deleteProfile(profile)).kind).toBe("success");
+    // The level of the run, read by the profile that is still there.
+    const level = dataOf(await client.readLevel(other, "explorer-straight-run"));
     const calls: Record<string, (one: ProfileHandle) => Promise<Outcome<unknown>>> = {
       readProfile: client.readProfile,
       saveLanguage: (one) => client.saveLanguage(one, "en"),
       readLevels: (one) => client.readLevels(one, "explorer"),
+      readLevel: (one) => client.readLevel(one, level.id),
+      // An empty program can be run as well (task 01 R-P7).
+      runProgram: (one) => client.runProgram(one, level, { blocks: [] }),
       makeNewCode: client.makeNewCode,
       deleteProfile: client.deleteProfile,
     };

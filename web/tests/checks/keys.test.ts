@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { avatarKeys, languages, nicknameKeys, pathways } from "../../src/keys.ts";
+import { blockTypes } from "../../src/play/program.ts";
 import { avatarName, nicknameWord, pathwayName } from "../../src/text.ts";
 import { translations } from "../../src/translations.ts";
 import { listedPictures, listedWords, type Subject } from "./placeholders.ts";
@@ -59,6 +60,14 @@ function checkTexts(groups: TextGroups): string[] {
     }
   }
   return findings;
+}
+
+// The words of the code preview that differ between the languages. They are code, so there
+// must be none (GR-V3).
+function differingWords(words: Record<string, Record<string, string>>): string[] {
+  return Object.entries(words)
+    .filter(([, text]) => new Set(languages.map((language) => text[language])).size !== 1)
+    .map(([word]) => word);
 }
 
 // Compares the subjects that exist with those that the list names.
@@ -152,6 +161,21 @@ test("an empty, a blank and a missing text are found", () => {
     "no text: nicknames.calm.en",
     "no text: nicknames.kind.en",
   ]);
+});
+
+test("the four words of the code preview are the same in both languages", () => {
+  assert.equal(Object.keys(translations.previewWords).length, 4);
+  assert.deepEqual(differingWords(translations.previewWords), []);
+});
+
+test("a word of the code preview that differs between the languages is found", () => {
+  for (const word of blockTypes) {
+    for (const language of languages) {
+      const changed = structuredClone(translations.previewWords);
+      changed[word] = { ...changed[word], [language]: "maju" };
+      assert.deepEqual(differingWords(changed), [word]);
+    }
+  }
 });
 
 test("a known key gives its own word in each language", () => {

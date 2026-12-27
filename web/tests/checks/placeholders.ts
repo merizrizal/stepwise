@@ -82,9 +82,11 @@ const drawings = [
   "pictures/write-down",
 ];
 
-export const listedPictures: readonly Subject[] = drawings.map((name) => ({
-  subject: `src/art/${name}.svg`,
-}));
+export const listedPictures: readonly Subject[] = [
+  ...drawings.map((name) => ({ subject: `src/art/${name}.svg` })),
+  { subject: "src/art/pictures/level-changed.svg", waitsFor: "the owner's approval" },
+  { subject: "src/art/pictures/level-gone.svg", waitsFor: "the owner's approval" },
+];
 
 // A group stands for all of its texts.
 export const listedWords: readonly Subject[] = [
@@ -94,6 +96,12 @@ export const listedWords: readonly Subject[] = [
   { subject: "neutral" },
   { subject: "languages" },
   { subject: "errors" },
+  { subject: "levelRefusals", waitsFor: "the owner's approval and check of the Indonesian words" },
+  {
+    subject: "levelRefusalPictures",
+    waitsFor: "the owner's approval and check of the Indonesian words",
+  },
+  { subject: "previewWords", waitsFor: "the owner's approval" },
   { subject: "cards" },
   { subject: "deletion" },
   { subject: "explanations" },

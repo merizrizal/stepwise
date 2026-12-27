@@ -72,7 +72,7 @@ export interface ExpectedAnswer<T> {
 
 type Members = Record<string, unknown>;
 
-function isMembers(value: unknown): value is Members {
+export function isMembers(value: unknown): value is Members {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -276,7 +276,7 @@ export interface LevelList {
   readonly levels: readonly ListedLevel[];
 }
 
-function isWhole(value: unknown, least: number): value is number {
+export function isWhole(value: unknown, least: number): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= least;
 }
 

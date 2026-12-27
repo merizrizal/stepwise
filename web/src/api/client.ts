@@ -3,6 +3,7 @@
 // waiting times or storage.
 
 import type { Language, Pathway } from "../keys.ts";
+import { type Program, wireForm } from "../play/program.ts";
 import type { Clock } from "../storage/locks.ts";
 import { handleOfId, idOfHandle, type ProfileHandle } from "../storage/profiles.ts";
 import {
@@ -23,6 +24,7 @@ import {
   readAnswer,
   recoveryAnswer,
 } from "./outcome.ts";
+import { type JudgedRun, type Level, levelAnswer, runAnswer } from "./play-answers.ts";
 
 // Sends one request, as the browser's own function does.
 export type Send = (address: string, options: RequestInit) => Promise<Response>;
@@ -58,6 +60,12 @@ export interface ApiClient {
     pathway: Pathway,
     ending?: AbortSignal,
   ): Promise<Outcome<LevelList>>;
+  // Gives the latest version of the level.
+  readLevel(profile: ProfileHandle, id: string, ending?: AbortSignal): Promise<Outcome<Level>>;
+  // Takes no signal: a run is not ended when the child leaves, because its answer can
+  // still mark a card (ADR 0005 §3.6). The level is the one that was read, so that the
+  // run names the version of that reading (GR-O2).
+  runProgram(profile: ProfileHandle, level: Level, program: Program): Promise<Outcome<JudgedRun>>;
   checkHealth(ending?: AbortSignal): Promise<Outcome<"ok">>;
 }
 
@@ -73,7 +81,10 @@ interface Call<T> {
   readonly address: string;
   readonly expected: ExpectedAnswer<T>;
   readonly profile?: ProfileHandle;
-  readonly content?: { readonly language: Language } | { readonly code: string };
+  readonly content?:
+    | { readonly language: Language }
+    | { readonly code: string }
+    | { readonly level_id: string; readonly level_version: number; readonly program: Program };
   readonly ending?: AbortSignal | undefined;
 }
 
@@ -190,6 +201,26 @@ export function apiClient({ send = browserSend, clock }: ClientParts): ApiClient
         profile,
         ending,
       }),
+    readLevel: (profile, id, ending) =>
+      call({
+        method: "GET",
+        // Encoded, so that a slash or a question mark in an ID cannot change the address.
+        address: `/api/v1/levels/${encodeURIComponent(id)}`,
+        expected: levelAnswer(id),
+        profile,
+        ending,
+      }),
+    runProgram: (profile, level, program) => {
+      // The answer is read against what was sent.
+      const sent = wireForm(program);
+      return call({
+        method: "POST",
+        address: "/api/v1/runs",
+        expected: runAnswer(level, sent),
+        profile,
+        content: { level_id: level.id, level_version: level.version, program: sent },
+      });
+    },
     checkHealth: (ending) =>
       call({ method: "GET", address: "/healthz", expected: healthAnswer, ending }),
   };
