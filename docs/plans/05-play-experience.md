@@ -2,8 +2,8 @@
 
 ## 1. Plan Identity and Objective
 
-- **Plan status (planner self-assessment):** `PLAN_READY`. This is **not** plan approval, not `PREFLIGHT_PASS` and not permission to implement.
-- **Approval:** approved by the product owner on 2026-12-27 (the owner's message "I have reviewed. I approve and accepted the document", `REPORTED`), recorded by the committing session at commit time. The approved text is the version with SHA-256 `58f281dc0deb3b62a707ad32401c8fa0e2846f008f8030557a5a9e0bae4004bb`; only this line was changed when the approval was recorded. No independent plan review was run. Approval alone authorizes no implementation. **No preflight has run for Phase 05**; it is the next gate, followed by a separate execution instruction.
+- **Plan status (planner self-assessment):** `PLAN_READY`. This is **not** plan approval, not `PREFLIGHT_PASS` and not permission to implement. The implementation preflight ran later, on 2026-12-27, on the contract and this plan: `PREFLIGHT_PASS`, recorded in §13. **Its closures in §13.3 are binding for the executor.**
+- **Approval:** approved by the product owner on 2026-12-27 (the owner's message "I have reviewed. I approve and accepted the document", `REPORTED`), recorded by the committing session at commit time. The approved text is the version with SHA-256 `58f281dc0deb3b62a707ad32401c8fa0e2846f008f8030557a5a9e0bae4004bb`; only this line was changed when the approval was recorded; the later edits for the preflight record are listed in §13. No independent plan review was run. Approval alone authorizes no implementation. The preflight has passed (§13); next is a separate execution instruction.
 - **Task boundary:** exactly the approved task contract `docs/tasks/05-play-experience.md` rev 3 (§4 in scope, §5 excluded), governed by the PRD and ADR 0001 to 0005. Nothing from Phases 06 and 07.
 - **Objective:** a child opens a level, builds a program from blocks by tapping, runs it, watches the server's trace, sees success or a hint, and goes on (task §1).
 - **Project mode:** **partially implemented.** Server, store, rules, level import and web app shell are accepted and merged (Phases 01 to 04). The play screen is a placeholder. `OBSERVED`.
@@ -1448,7 +1448,7 @@ Stop for a conflict between approved documents, a missing product decision, a ch
 
 ## 12. Suggested Execution Prompt
 
-Not run by this plan. It covers Chunk 0 only; `continuous-loop` has to be requested explicitly. Values in square brackets are the owner's.
+Not run by this plan. The preflight has passed (§13); the execution instruction also names the closures of §13.3 as binding and gives the inputs of §13.4, C-FS included. The prompt covers Chunk 0 only; `continuous-loop` has to be requested explicitly. Values in square brackets are the owner's.
 
 ```text
 Use the chunked-implementation skill in delivery-contract mode.
@@ -1467,3 +1467,66 @@ Budget: 2 failed validation attempts for each issue. No push, merge or commit.
 Report both baselines by name and count, the time of the browser suite, every tie to the placeholder
 that the plan does not name, and the confirmed or changed defaults DA-1 to DA-20.
 ```
+
+## 13. Implementation Preflight Record
+
+Recorded at the owner's request on 2026-12-27. This is a short record of the verdict and of the closures. It is not an execution authorization. The full report is kept outside this repository.
+
+- **Mode and pass:** `specification-readiness-authority`, Implementation preflight on the task contract and on this plan, `INITIAL` pass, round 1. It ran in a fresh session that wrote none of the documents; read-only; no network. **Limit on independence:** the author of this plan also wrote the instruction for the review.
+- **Base:** `phase-05` at `8352a82032b7ce9d032660774150de413395855b`, tree `c3629be925c75891adc692956f336c411cd8e2b0`. Clean working tree, no stash, 389 tracked files. The remote and CI were not queried (`UNVERIFIED`).
+- **Reviewed content:** this plan at SHA-256 `e6cd55757b28bc8a55d48b9cebe61a170acc235778314704f07679a1f72bc513` (1,469 lines). 119 of 119 source hashes were OK before and after. No drift.
+- **Acceptance of the closures:** by the product owner on 2026-12-27 ("I approved and accepted closures P5-PF-01 to P5-PF-08 as binding", `REPORTED`).
+- **Later change to this file:** this §13, the plan-status and approval lines of §1 and the first paragraph of §12. No chunk, coverage row, scope, estimate or policy was edited; the closures add to them. The hash of this plan now differs from the value above.
+
+### 13.1 Gates (skill §2C)
+
+All gates **PASS**: approved, distinct from Git; committed; source freshness; base identified; documents complete, endings included; objective and outcomes; scope and exclusions; acceptance and verification; PRD, architecture, security and repository constraints; prior accepted behaviour present; no blocking contradiction and no missing Level 2 decision. The owner's messages are `REPORTED`. Neither rev 3 of the task nor this plan had a separate review before.
+
+### 13.2 Plan-against-contract checks
+
+- **Coverage:** recounted separately: 69 GR rules, 10 invariants, 20 V rows, 8 answers and 22 cases, 5 extensions, 33 + 4 traceability rows, 25 P5-V. The maps of §5.1 and §5.2 equal the chunk bodies.
+- **Fidelity:** no approved rule dropped, weakened or added. DA-1 to DA-20 are Level 1. A paper model of DA-2 and DA-3 reached every valid program of up to 5 blocks, two levels of `repeat` included.
+- **Order and safety:** no forward dependency; no chunk needs a Go file, a package or a storage change.
+- **Executor:** compatible; its four hashes equal §1. **Estimates:** 35 rows sum to 114.5 and 184 hours. Chunks 15 and 22 need the closest review.
+
+### 13.3 Non-blocking findings and their closures
+
+There was no blocking finding. **The closures are binding for the executor.** Where a closure and a chunk differ, the closure governs. None changes a rule of the task or an ADR.
+
+| ID | Finding | Closure |
+| --- | --- | --- |
+| P5-PF-01 (Level 0) | After Chunk 17 a `repeat` can be refused inside a `repeat`, but only Chunk 18 builds the answer (GR-E9) | Chunk 17 also shows the answer when a block is **added**, with a browser test on a level without nesting. Chunk 18 keeps the answer for **moving** |
+| P5-PF-02 (Level 1) | "No `repeat` in a `repeat`" (Chunk 16) is untrue where nesting is allowed and a third level is refused (GR-E6) | Picture and words are true in both cases, or there are two answers. Chunk 18 tests the refusal of a third level, for adding and for moving |
+| P5-PF-03 (Level 0) | Three scenarios of the contract are in no browser task | Named tests: (a) Chunk 25: Run after a success takes the success away and sends one request; (b) Chunk 7 or 11, and Chunk 23: back to start rests after a result without steps; (c) Chunk 23: the table of states has a column for the editor, which also rests during a repeated playback |
+| P5-PF-04 (Level 0) | §4.3 misses a tie: `web/src/screens/level-map.test.ts` expects no further call after a level is opened | Chunk 15 may change this file. It then expects exactly one level read after a tap on an open level, and none after a tap on a locked one or on the settings |
+| P5-PF-05 (Level 1) | §5.1 says that Chunk 22 proves GR-A9 at one size, but no task does; the full proof is Chunk 30 | Chunk 22 has a browser test at 1366 by 768 with the 8 by 8 level and 20 blocks: scroll to the end, tap Run, then the whole board and the three controls are inside the window |
+| P5-PF-06 (Level 0) | "No test longer than the 30 s" (§8.3) does not fit present tests, and one test measures all states of a screen | The rule holds for new tests. A test with a longer limit keeps it, and the child-safety session may raise its own, with the measured time in the report. The states of the play screen are split over several tests. No limit is raised to hide a wait. The reports of Chunks 15 to 31 name every test with a limit of its own |
+| P5-PF-07 (Level 1) | Only Chunk 33 may change the time limit of the `web` job, and it could run before the last tests exist | Chunk 0 records the time of the `web` job on GitHub for Phase 04, if the owner gives it. A chunk that measures more than 12 minutes may change the one line `timeout-minutes`, with measurement, margin and value in its report. Chunk 33 runs after Chunks 31 and 32 |
+| P5-PF-08 (owner's grant) | C-FS (§8.2) has no wording and leaves out Chunk 0, which writes ignored files and starts servers and Chrome | The execution instruction contains the wording of §13.4 |
+
+### 13.4 Inputs the owner gives in the execution instruction
+
+1. The execution mode: `single-chunk` for Chunk 0 is recommended, because its baselines decide what "green" means; also for Chunks 15 and 22. `continuous-loop` needs a named range and real fresh sessions.
+2. The handoff and evidence location, outside this repository, and whether handoffs may be written without asking.
+3. The expected SHA-256 of this plan as committed with this §13.
+4. The grants. Proposed wording; **it grants nothing until the owner gives it:**
+
+```text
+C-NPM (from Chunk 0, for every clean install): npm may contact only registry.npmjs.org, to read metadata
+for and download exactly the packages and versions of the committed web/package-lock.json, install scripts
+off, integrity checks on, writing only below web/node_modules, the npm cache and temporary clean copies;
+NPM_CONFIG_UPDATE_NOTIFIER=false. No other network use and no browser download.
+
+C-FS (from Chunk 0): write the ignored folders web/node_modules, web/dist and web/test-results, the Go and
+npm caches, temporary directories and databases, and the named handoff and evidence location. From Chunk 1
+also the files of task 05 §4. Run loopback servers and the installed Google Chrome for tests. Stop only
+processes you started. No player ID or recovery code in handoffs or saved evidence.
+```
+
+**Not verified:** the owner's messages themselves; the remote and CI; the reported baselines; the real layout; that style classes for the moving character pass the policy; every build, test, lint and install (none was run). Tasks 01 to 03, ADR 0001 to 0003 and some code were read in part.
+
+**The verdict needs a new check** when the PRD, an ADR, task 05, a rule or chunk of this plan, the package set, the API, its limits or codes, `ci.yml`, the executor skill or the base code changes. The changes that this plan itself schedules do not count.
+
+**Meaning of the verdict:** a separately authorized `chunked-implementation` run may start. The verdict authorizes no edit, chunk, commit, push, merge or deployment.
+
+**Verdict:** `PREFLIGHT_PASS`
