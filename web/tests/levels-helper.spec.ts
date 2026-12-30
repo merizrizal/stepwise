@@ -1,25 +1,33 @@
 // The helpers that make level trees, solve levels and read rows, against real servers.
 // What the server can show is made here once: no level, one and fifteen, several current
 // ones and none, an open level that is locked again, and a new version of a solved one.
+// The levels that are written by hand are checked, stored and solved here as well.
 //
 // No test gives the ID of a profile to expect(), which would print it.
 
+import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { inspect } from "node:util";
-import type { Pathway } from "../src/keys.ts";
-import { commandFolder } from "./support/build-commands.ts";
+import { inspect, promisify } from "node:util";
+import { type Pathway, pathways } from "../src/keys.ts";
+import { commandFolder, repository } from "./support/build-commands.ts";
 import {
+  endlessWay,
   importLevels,
+  type LevelContent,
   listLevels,
   numberedLevels,
+  runLevel,
+  solveBefore,
   solveLevel,
   type TreeLevel,
   type TreePlan,
+  testLevels,
+  testTree,
   writeTree,
 } from "./support/levels.ts";
 import { countRows, isIdInRows } from "./support/rows.ts";
@@ -451,5 +459,311 @@ test("rows: a search that could find nothing is an error, and says no ID", async
   copy.close();
   expect(await refusalOf(() => isIdInRows({ database }, player))).toBe(
     "The search does not find a level, so it proves nothing.",
+  );
+});
+
+// The real level check of a whole tree, as a developer runs it. It fails when the check
+// finds a fault, and gives what the check wrote.
+async function levelCheck(tree: string): Promise<string> {
+  const options = { cwd: repository, timeout: 20_000 };
+  const run = promisify(execFile)("go", ["run", "./cmd/levelcheck", "-tree", tree], options);
+  return (await run).stdout;
+}
+
+test("levels: the level check and the import accept the tree of the levels by hand", async ({
+  place,
+}) => {
+  const tree = writeTree(testTree);
+  expect(await levelCheck(tree)).toBe("summary: files=18 failed=0 warnings=0\n");
+  const server = await startServer(place, { levels: tree });
+  const player = await newPlayer(server);
+  for (const pathway of pathways) {
+    const listed = await listLevels(server, player, pathway);
+    expect(listed.map(({ id }) => id)).toEqual(testTree[pathway].map(({ id }) => id));
+  }
+  await server.stop();
+});
+
+// What the level files hold, at the positions where the tree has them.
+function writtenLevels(tree: string, pathway: Pathway) {
+  const read = (name: string) => readFileSync(join(tree, pathway, name), "utf8");
+  return read("order.txt")
+    .trimEnd()
+    .split("\n")
+    .map((id) => JSON.parse(read(`${id}.v1.json`)));
+}
+
+test("levels: the levels by hand have what they stand for, each at its position", () => {
+  const tree = writeTree(testTree);
+  const [explorer, builder] = pathways.map((pathway) => writtenLevels(tree, pathway));
+  const [walls, few, noStar] = explorer ?? [];
+  const explorerRepeat = explorer?.[8];
+  const builderRepeat = builder?.[3];
+  const nested = builder?.[8];
+  expect(walls.id).toBe("walls-and-turns");
+  expect(walls.grid).toEqual({ width: 5, height: 5 });
+  expect(walls.walls).toHaveLength(3);
+  expect(new Set(walls.solution.blocks.map(({ type }: { type: string }) => type))).toEqual(
+    new Set(["move", "turn_left", "turn_right"]),
+  );
+  expect(few.id).toBe("few-blocks");
+  expect(few.allowed_blocks).toEqual(["move", "turn_right"]);
+  expect(noStar.id).toBe("no-star-target");
+  expect(noStar).not.toHaveProperty("star_target");
+  expect(explorerRepeat.id).toBe("explorer-repeat");
+  expect(explorerRepeat.allowed_blocks).toContain("repeat");
+  expect(explorerRepeat.nesting_allowed).toBe(false);
+  expect(builderRepeat.id).toBe("builder-repeat");
+  expect(builderRepeat.allowed_blocks).toContain("repeat");
+  expect(builderRepeat.nesting_allowed).toBe(false);
+  expect(nested.id).toBe("builder-nested");
+  expect(nested.nesting_allowed).toBe(true);
+  expect(nested.grid).toEqual({ width: 8, height: 8 });
+  expect(nested.max_blocks).toBe(20);
+  // The 20 blocks of its longer way, which the server counts in another test, are nested.
+  const [, , outer] = testLevels.builderNested.contents[0].longerWay ?? [];
+  expect(outer?.type === "repeat" && outer.body.some(({ type }) => type === "repeat")).toBe(true);
+});
+
+// The block counts that the server has to give for a level by hand: that of its shortest
+// way and that of its longer one.
+const waysOfLevels: Record<Pathway, readonly (readonly [string, number, number?])[]> = {
+  explorer: [
+    ["walls-and-turns", 8, 10],
+    ["few-blocks", 7, 11],
+    ["no-star-target", 6],
+    ["explorer-repeat", 5, 7],
+  ],
+  builder: [
+    ["builder-repeat", 5, 13],
+    ["builder-nested", 8, 20],
+  ],
+};
+
+for (const pathway of pathways) {
+  test(`levels: each ${pathway} level by hand is solved by its ways, as the server judges`, async ({
+    place,
+  }) => {
+    const server = await serverWith(place, testTree);
+    const player = await newPlayer(server);
+    const listed = async (id: string) =>
+      (await listLevels(server, player, pathway)).find((level) => level.id === id);
+    const counts: unknown[] = [];
+    for (const level of testTree[pathway]) {
+      const content = "contents" in level ? level.contents?.[0] : undefined;
+      if (content === undefined) {
+        await solveLevel(server, player, { pathway, id: level.id, star: true });
+        continue;
+      }
+      // The longer way first: the list then has its count, and after the other run the
+      // smaller one.
+      const solving = { pathway, id: level.id, content };
+      let longer: number | null | undefined;
+      if (content.longerWay !== undefined) {
+        await solveLevel(server, player, { ...solving, star: false });
+        longer = (await listed(level.id))?.best_blocks;
+      }
+      const star = content.starTarget !== undefined;
+      await solveLevel(server, player, { ...solving, star });
+      const after = await listed(level.id);
+      expect([after?.state, after?.star]).toEqual(["solved", star]);
+      const way = after?.best_blocks;
+      counts.push(longer === undefined ? [level.id, way] : [level.id, way, longer]);
+    }
+    expect(counts).toEqual(waysOfLevels[pathway]);
+    const whole = await listLevels(server, player, pathway);
+    expect(whole.map(({ state }) => state)).toEqual(testTree[pathway].map(() => "solved"));
+    await server.stop();
+  });
+}
+
+test("levels: a program of turns reaches the step limit on a nested Builder level", async ({
+  place,
+}) => {
+  const server = await serverWith(place, testTree);
+  const player = await newPlayer(server);
+  await solveBefore(server, player, testTree, "builder", 9);
+  const result = await runLevel(server, player, testLevels.builderNested, endlessWay);
+  expect([result.outcome, result.star, result.block_count]).toEqual(["step_limit", false, 5]);
+  expect(result.steps).toHaveLength(200);
+  expect((await shown(server, player, "builder")).at(-1)).toBe("builder-nested v1 current");
+  await server.stop();
+});
+
+// Stands in front of a server and keeps what each run sends. The server still judges.
+async function countingRuns({ origin }: StepwiseServer) {
+  const runs: { level_id: string; level_version: number; program: unknown }[] = [];
+  const front = createServer(async (request, response) => {
+    let body = "";
+    for await (const part of request.setEncoding("utf8")) {
+      body += part;
+    }
+    if (request.url === "/api/v1/runs") {
+      runs.push(JSON.parse(body));
+    }
+    const answer = await fetch(origin + request.url, {
+      method: request.method ?? "GET",
+      headers: {
+        Authorization: request.headers.authorization ?? "",
+        "Content-Type": "application/json",
+      },
+      body: body || null,
+    });
+    response.writeHead(answer.status).end(await answer.text());
+  }).listen(0, "127.0.0.1");
+  await once(front, "listening");
+  return {
+    origin: `http://127.0.0.1:${(front.address() as AddressInfo).port}`,
+    runs,
+    async close() {
+      const closed = new Promise((resolve) => front.close(resolve));
+      front.closeAllConnections();
+      await closed;
+    },
+  };
+}
+
+test("levels: a new player is brought to a position with one run for each level before it", async ({
+  place,
+}) => {
+  const server = await serverWith(place, testTree);
+  const front = await countingRuns(server);
+  try {
+    for (const pathway of pathways) {
+      const player = await newPlayer(server);
+      const order = testTree[pathway].map(({ id }) => id);
+      await solveBefore(front, player, testTree, pathway, 1);
+      expect(front.runs).toHaveLength(0);
+      await solveBefore(front, player, testTree, pathway, 9);
+      expect(front.runs.splice(0).map(({ level_id }) => level_id)).toEqual(order.slice(0, 8));
+      const listed = await listLevels(server, player, pathway);
+      expect(listed.map(({ state }) => state)).toEqual([...Array(8).fill("solved"), "current"]);
+      expect(listed.map(({ star }) => star)).toEqual(
+        order.map((id, index) => index < 8 && id !== "no-star-target"),
+      );
+    }
+    const player = await newPlayer(server);
+    // Neither a position that the tree does not have nor one that takes more than 8 runs.
+    const longer = { explorer: numberedLevels("explorer", 15) };
+    for (const [plan, position] of [
+      [testTree, 0],
+      [testTree, 10],
+      [longer, 10],
+      [{ explorer: numberedLevels("explorer", 2) }, 3],
+    ] as const) {
+      const message = await refusalOf(() => solveBefore(front, player, plan, "explorer", position));
+      expect(message).toBe(
+        `No player is brought to position ${position} of ${plan.explorer.length}.`,
+      );
+    }
+    expect(front.runs).toEqual([]);
+  } finally {
+    await front.close();
+  }
+  await server.stop();
+});
+
+test("levels: a level of a plan has one content for each version, and nothing beside them", () => {
+  const [first] = testLevels.wallsAndTurns.contents;
+  const second = { ...first, maxBlocks: 9 };
+  const tree = writeTree({ explorer: [{ id: "changed", contents: [first, second] }] });
+  const read = (version: number) =>
+    JSON.parse(readFileSync(join(tree, "explorer", `changed.v${version}.json`), "utf8"));
+  expect([read(1).version, read(1).max_blocks]).toEqual([1, 12]);
+  expect([read(2).version, read(2).max_blocks]).toEqual([2, 9]);
+  expect(readdirSync(join(tree, "explorer"))).toHaveLength(4);
+  for (const level of [
+    { id: "changed", contents: [] },
+    { id: "changed", contents: [first], version: 2 },
+    { id: "changed", contents: [first], hasStarTarget: false },
+  ]) {
+    expect(() => writeTree({ explorer: [level] })).toThrow(
+      "changed needs one content for each version, and nothing beside them.",
+    );
+  }
+});
+
+test("levels: an import retires, inserts and renews levels by hand, and keeps a stored version", async ({
+  place,
+}) => {
+  const { wallsAndTurns, fewBlocks, noStarTarget } = testLevels;
+  const [first] = wallsAndTurns.contents;
+  // The goal of the second version is at another place, so the way of the first one ends
+  // short of it.
+  const way = [
+    { type: "move" },
+    { type: "move" },
+    { type: "turn_right" },
+    ...Array.from({ length: 4 }, () => ({ type: "move" }) as const),
+  ] as const;
+  const second: LevelContent = {
+    ...first,
+    goal: { x: 2, y: 4 },
+    starTarget: way.length,
+    way,
+    longerWay: [{ type: "turn_left" }, { type: "turn_right" }, ...way],
+  };
+  const renewed = { id: wallsAndTurns.id, contents: [first, second] };
+  const before = { explorer: [wallsAndTurns, fewBlocks] };
+  const after = {
+    explorer: [renewed, { id: "inserted" }, noStarTarget],
+    retired: { explorer: [fewBlocks] },
+  };
+  const server = await serverWith(place, before);
+  const player = await newPlayer(server);
+  await solveLevel(server, player, {
+    pathway: "explorer",
+    id: wallsAndTurns.id,
+    star: true,
+    content: first,
+  });
+
+  await importLevels(server, after);
+  expect(await shown(server, player, "explorer")).toEqual([
+    "walls-and-turns v2 solved star",
+    "inserted v1 current",
+    "no-star-target v1 locked",
+  ]);
+  const version2 = { id: wallsAndTurns.id, version: 2 };
+  expect(await refusalOf(() => runLevel(server, player, wallsAndTurns, first.way))).toBe(
+    "POST /api/v1/runs was refused: 409 level_version_outdated",
+  );
+  expect((await runLevel(server, player, version2, first.way)).outcome).toBe("ended_short");
+  await solveLevel(server, player, {
+    pathway: "explorer",
+    ...version2,
+    star: true,
+    content: second,
+  });
+  expect(await refusalOf(() => runLevel(server, player, fewBlocks, first.way))).toBe(
+    "POST /api/v1/runs was refused: 404 unknown_level",
+  );
+  // A new player is brought past the renewed level by the latest version of it.
+  const other = await newPlayer(server);
+  await solveBefore(server, other, after, "explorer", 2);
+  expect((await shown(server, other, "explorer"))[0]).toBe("walls-and-turns v2 solved star");
+
+  // A version that is stored is never changed.
+  const changed = { id: wallsAndTurns.id, contents: [second, second] };
+  const message = await refusalOf(() =>
+    importLevels(server, { ...after, explorer: [changed, { id: "inserted" }, noStarTarget] }),
+  );
+  expect(message).toMatch(/walls-and-turns version 1: the file bytes differ/);
+  await server.stop();
+});
+
+test("levels: repeat and nesting one place too early are refused by the import", async ({
+  place,
+}) => {
+  const { explorerRepeat, builderRepeat, builderNested } = testLevels;
+  const refused = (plan: TreePlan) => refusalOf(() => serverWith(place, plan));
+  expect(await refused({ explorer: [...numberedLevels("explorer", 7), explorerRepeat] })).toMatch(
+    /repeat is allowed at position 8; not before position 9/,
+  );
+  expect(await refused({ builder: [...numberedLevels("builder", 2), builderRepeat] })).toMatch(
+    /repeat is allowed at position 3; not before position 4/,
+  );
+  expect(await refused({ builder: [...numberedLevels("builder", 7), builderNested] })).toMatch(
+    /nesting_allowed is true at position 8; not before position 9/,
   );
 });
