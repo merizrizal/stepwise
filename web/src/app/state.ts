@@ -10,6 +10,8 @@ import { type Sign, signs } from "../art/index.ts";
 import type { Pathway } from "../keys.ts";
 import { keptPrograms } from "../play/kept-programs.ts";
 import { type LevelReading, levelReading } from "../play/level-reading.ts";
+import { type PlaySession, playSession } from "../play/play-session.ts";
+import type { ProgramRuns } from "../play/running.ts";
 import {
   type GuardedList,
   type GuardedStorage,
@@ -136,6 +138,8 @@ export interface AppState {
   readonly map: MapReading;
   // The level of the play screen that is shown.
   readonly level: LevelReading;
+  // What the child does with that level. The play screen shows this.
+  readonly play: PlaySession;
   // Whether an action runs that concerns the screen that is shown, a wait for a lock
   // included (WR-C6, WR-C8).
   readonly waiting: Changing & { isShown(): boolean };
@@ -157,6 +161,14 @@ const waitingScreens: Readonly<Record<AppAction, readonly ScreenName[]>> = {
   language: ["settings"],
   "new-code": ["show-code"],
   removing: ["deletion", "card-removal"],
+};
+
+// Run is not part of the app, so no way leads to a run. This stands where the play session asks
+// for runs: it is never busy, sends nothing and never changes.
+const noRuns: ProgramRuns = {
+  run: () => Promise.resolve({ result: { kind: "not-sent", reason: "waiting" }, here: true }),
+  isBusy: () => false,
+  onChange: () => () => undefined,
 };
 
 export function appState(browser: PageWindow, client: ApiClient): AppState {
@@ -210,6 +222,8 @@ export function appState(browser: PageWindow, client: ApiClient): AppState {
   // The unfinished programs of the open player, which a reading of their level compares with it.
   const kept = keptPrograms(screens);
   const level = levelReading({ client, screens, place, kept, markUnknown: cards.markUnknown });
+  // It keeps what a child builds where the reading of the level finds it again.
+  const play = playSession({ screens, reading: level, runs: noRuns, kept, clock: browser });
 
   // Each reads once for each visit of its screen, however often it is asked.
   function readShown(): void {
@@ -241,7 +255,7 @@ export function appState(browser: PageWindow, client: ApiClient): AppState {
     ...{ codes, input, adding, removing },
     shownList: shownList(list, [guarded, cards, actions, screens]),
     messages: messages(screens),
-    ...{ place, map, level },
+    ...{ place, map, level, play },
     waiting: {
       isShown() {
         const { screen, profile } = screens.shown();

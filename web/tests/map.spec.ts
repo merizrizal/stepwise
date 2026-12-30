@@ -31,13 +31,14 @@ import { countRows } from "./support/rows.ts";
 import { test as base, expect, type StepwiseServer, startServer } from "./support/server.ts";
 import { refuseLists } from "./support/storage.ts";
 import { type Recorder, withoutOrigin } from "./support/test.ts";
+import { buttonNames } from "./support/visit-screens.ts";
 
 const players = "/api/v1/players";
 const me = `${players}/me`;
 const listAddress = "**/api/v1/pathways/*/levels";
 const listPath = (pathway: Pathway) => `/api/v1/pathways/${pathway}/levels`;
 const levelPath = (id: string) => `/api/v1/levels/${id}`;
-const { pictures: names, pathways: words } = translations;
+const { pictures: names, pathways: words, blockNames, editorPictures } = translations;
 const ages = { explorer: "6–9", builder: "9–12" } as const;
 
 const fifteen = { explorer: numberedLevels("explorer", 15) };
@@ -611,8 +612,15 @@ for (const way of ["mouse", "touch", "keyboard"] as const) {
           await expect(board(page)).toBeVisible();
           await expect(page.locator("main p")).toHaveText(String(position));
           await expect(message(page)).toBeEmpty();
-          // The way back, and nothing else to tap.
-          await expect(page.getByRole("button")).toHaveCount(1);
+          // The way back and the editor of an empty program, and nothing else to tap.
+          await expect
+            .poll(() => buttonNames(page))
+            .toEqual([
+              names.back.id,
+              ...[blockNames.move, blockNames.turn_left, blockNames.turn_right].map(({ id }) => id),
+              editorPictures.placeBack.id,
+              editorPictures.placeOn.id,
+            ]);
           await tap(control(page, "back"));
           await expectMap(page, server, player, "explorer");
           lists += 1;

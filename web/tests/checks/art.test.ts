@@ -18,21 +18,38 @@ import type { RemovingResult } from "../../src/app/removing.ts";
 import {
   avatarPicture,
   avatarPictures,
+  blockPictures,
+  blockSigns,
   characterPictures,
   cueOf,
+  editorPictures,
+  editorRefusalPictures,
+  editorRefusalSigns,
+  editorSigns,
   groundPictures,
   levelRefusalPictures,
   levelRefusalSigns,
   neutralPicture,
   pathwayPictures,
   pictures,
+  playbackPictures,
+  playbackSigns,
+  resultPictures,
+  resultSigns,
 } from "../../src/art/index.ts";
 import { type AvatarKey, avatarKeys, languages, type Pathway, pathways } from "../../src/keys.ts";
+import type { EditorAction } from "../../src/play/editor.ts";
+import type { PlaySession, ShownResult } from "../../src/play/play-session.ts";
+import type { BlockType } from "../../src/play/program.ts";
 import {
+  type EditorPictureName,
+  type EditorRefusalText,
   type ErrorText,
   type LevelRefusalPictureName,
   type LevelRefusalText,
   type PictureName,
+  type PlaybackPictureName,
+  type ResultPictureName,
   translations,
 } from "../../src/translations.ts";
 
@@ -53,6 +70,8 @@ function readFiles(): Map<string, string> {
 const files = readFiles();
 const pathOf = (address: string) => relative(fileURLToPath(art), fileURLToPath(address));
 const fileName = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+// A block is named as the server names it, with "_", and an address holds no such sign.
+const blockFile = (block: string) => `blocks/${block.replaceAll("_", "-")}.svg`;
 const dottedCues = [1, 2, 3, 4, 5, 6];
 
 // The file that belongs to each picture, and the address that the index gives for it.
@@ -65,9 +84,18 @@ const wanted: [path: string, address: string][] = [
     `pathways/${key}.svg`,
     address,
   ]),
-  ...Object.entries({ ...pictures, ...levelRefusalPictures }).map(
-    ([name, address]): [string, string] => [`pictures/${fileName(name)}.svg`, address],
-  ),
+  ...Object.entries({
+    ...pictures,
+    ...levelRefusalPictures,
+    ...editorPictures,
+    ...editorRefusalPictures,
+    ...playbackPictures,
+    ...resultPictures,
+  }).map(([name, address]): [string, string] => [`pictures/${fileName(name)}.svg`, address]),
+  ...Object.entries(blockPictures).map(([block, address]): [string, string] => [
+    blockFile(block),
+    address,
+  ]),
   ...dottedCues.map((mark): [string, string] => [`cues/${mark}.svg`, cueOf(mark).picture]),
   ...Object.entries(groundPictures).map(([ground, address]): [string, string] => [
     `board/${ground}.svg`,
@@ -101,9 +129,10 @@ test("art: every picture of the index has its file, and there is none too many",
   assert.equal(count("pathways/"), 2);
   assert.equal(count("cues/"), 6);
   assert.equal(count("board/"), 8);
+  assert.equal(count("blocks/"), 4);
   const size = [...files.values()].reduce((sum, text) => sum + Buffer.byteLength(text), 0);
   t.diagnostic(
-    `pictures: ${files.size}; avatars 16, pathways 2, dotted cues 6, neutral 1, board 8, others ${count("pictures/")}; ${size} bytes`,
+    `pictures: ${files.size}; avatars 16, pathways 2, dotted cues 6, neutral 1, board 8, blocks 4, others ${count("pictures/")}; ${size} bytes`,
   );
 });
 
@@ -173,8 +202,23 @@ test("art: a key without a picture is a type error", () => {
     Record<Pathway, string>,
     Record<PictureName, string>,
     Record<LevelRefusalPictureName, string>,
-  ] = [avatarPictures, pathwayPictures, pictures, levelRefusalPictures];
-  assert.equal(complete.length, 4);
+    Record<BlockType, string>,
+    Record<EditorPictureName, string>,
+    Record<EditorRefusalText, string>,
+    Record<PlaybackPictureName, string>,
+    Record<ResultPictureName, string>,
+  ] = [
+    avatarPictures,
+    pathwayPictures,
+    pictures,
+    levelRefusalPictures,
+    blockPictures,
+    editorPictures,
+    editorRefusalPictures,
+    playbackPictures,
+    resultPictures,
+  ];
+  assert.equal(complete.length, 9);
 
   const { fox: _, ...otherAvatars } = avatarPictures;
   // @ts-expect-error The fox is missing.
@@ -188,8 +232,25 @@ test("art: a key without a picture is a type error", () => {
   const { levelGone: ____, ...otherRefusals } = levelRefusalPictures;
   // @ts-expect-error The picture for a level that is gone is missing.
   const refusals: Record<LevelRefusalPictureName, string> = otherRefusals;
+  const { repeat: _____, ...otherBlocks } = blockPictures;
+  // @ts-expect-error The picture of the repeat is missing.
+  const blocks: Record<BlockType, string> = otherBlocks;
+  const { remove: ______, ...otherControls } = editorPictures;
+  // @ts-expect-error The picture for removing a block is missing.
+  const controls: Record<EditorPictureName, string> = otherControls;
+  const { programFull: _______, ...otherAnswers } = editorRefusalPictures;
+  // @ts-expect-error The picture for the longest program is missing.
+  const answers: Record<EditorRefusalText, string> = otherAnswers;
+  const { run: ________, ...otherPlayback } = playbackPictures;
+  // @ts-expect-error The picture for running a program is missing.
+  const playing: Record<PlaybackPictureName, string> = otherPlayback;
+  const { emptyStar: _________, ...otherResults } = resultPictures;
+  // @ts-expect-error The picture of the empty star is missing.
+  const results: Record<ResultPictureName, string> = otherResults;
   assert.ok(!("fox" in avatars || "builder" in bothPathways || "play" in all));
   assert.ok(!("levelGone" in refusals));
+  assert.ok(!("repeat" in blocks || "remove" in controls || "programFull" in answers));
+  assert.ok(!("run" in playing || "emptyStar" in results));
 });
 
 test("art: a known avatar key gives its own picture, and any other the neutral one", () => {
@@ -415,8 +476,26 @@ function checkName(name: string): string[] {
   ];
 }
 
-// The two groups of picture names. A name has to be its own in both.
-const pictureNames = { ...translations.pictures, ...translations.levelRefusalPictures };
+// Each group of picture names with the list of its pictures. A name has to be its own in
+// all of them.
+const nameGroups = [
+  [pictures, translations.pictures],
+  [levelRefusalPictures, translations.levelRefusalPictures],
+  [editorPictures, translations.editorPictures],
+  [editorRefusalPictures, translations.editorRefusalPictures],
+  [blockPictures, translations.blockNames],
+  [playbackPictures, translations.playbackPictures],
+  [resultPictures, translations.resultPictures],
+] as const;
+const pictureNames = {
+  ...translations.pictures,
+  ...translations.levelRefusalPictures,
+  ...translations.editorPictures,
+  ...translations.editorRefusalPictures,
+  ...translations.blockNames,
+  ...translations.playbackPictures,
+  ...translations.resultPictures,
+};
 
 test("art: every picture has a short name of its own in both languages", (t) => {
   for (const language of languages) {
@@ -433,15 +512,13 @@ test("art: every picture has a short name of its own in both languages", (t) => 
     }
     assert.notEqual(translations.neutral.avatar[language], "");
   }
-  assert.deepEqual(Object.keys(pictures).sort(), Object.keys(translations.pictures).sort());
-  assert.deepEqual(
-    Object.keys(levelRefusalPictures).sort(),
-    Object.keys(translations.levelRefusalPictures).sort(),
-  );
-  // No key is in both lists, so none of the names above hides another one.
+  for (const [addresses, names] of nameGroups) {
+    assert.deepEqual(Object.keys(addresses).sort(), Object.keys(names).sort());
+  }
+  // No key is in two lists, so none of the names above hides another one.
   assert.equal(
     Object.keys(pictureNames).length,
-    Object.keys(pictures).length + Object.keys(levelRefusalPictures).length,
+    nameGroups.reduce((sum, [addresses]) => sum + Object.keys(addresses).length, 0),
   );
   t.diagnostic(`names: ${Object.keys(pictureNames).length} in each language`);
 });
@@ -467,7 +544,16 @@ test("art: the board has a short name of its own in both languages", () => {
 
 // What each picture is for. A new screen, state, reason or notice without a picture is a
 // type error here. The keys of the inner tables are words for a reader only.
-type Shown = PictureName | LevelRefusalPictureName | "neutral" | Pathway;
+type Shown =
+  | PictureName
+  | LevelRefusalPictureName
+  | EditorPictureName
+  | EditorRefusalText
+  | BlockType
+  | PlaybackPictureName
+  | ResultPictureName
+  | "neutral"
+  | Pathway;
 type Uses<Key extends string> = Readonly<Record<Key, readonly [Shown, ...Shown[]]>>;
 
 // The state "known" has the avatar of the profile.
@@ -519,6 +605,61 @@ const levelStates: Uses<LevelState> = {
   locked: ["levelLocked"],
 };
 
+// The palette and the program show the blocks themselves (GR-E1).
+const blocks: Uses<BlockType> = {
+  move: ["move"],
+  turn_left: ["turn_left"],
+  turn_right: ["turn_right"],
+  repeat: ["repeat"],
+};
+
+// A tap on a block of the palette or on a placed block shows that block. Each other tap of
+// the editor has a control (GR-E3).
+const editorControls: Uses<Exclude<EditorAction["kind"], "add" | "select">> = {
+  "place-back": ["placeBack"],
+  "place-on": ["placeOn"],
+  earlier: ["moveEarlier"],
+  later: ["moveLater"],
+  into: ["moveIn"],
+  out: ["moveOut"],
+  fewer: ["fewer"],
+  more: ["more"],
+  remove: ["remove"],
+};
+
+// What the editor shows beside its controls: the place of the next block, and why a tap was
+// refused (GR-E2, GR-E9). A block that the level does not allow is not in the palette, so no
+// picture is for that refusal.
+const editorMessages: Uses<EditorRefusalText | "the insertion place"> = {
+  "the insertion place": ["place"],
+  programFull: ["programFull"],
+  noRepeatHere: ["noRepeatHere"],
+};
+
+// Each tap of a visit of the play screen that has a control of its own (GR-R1, GR-A5, GR-S6).
+// The taps of the editor are above, and reading again is another try of the level screen.
+const playControls: Uses<Exclude<keyof PlaySession, "state" | "onChange" | "edit" | "readAgain">> =
+  {
+    run: ["run"],
+    pause: ["pause"],
+    goOn: ["goOn"],
+    backToStart: ["backToStart"],
+    skip: ["skip"],
+    playAgain: ["playAgain"],
+  };
+
+// What a success shows, by the star of its answer (GR-S1, GR-S2). The names of these pictures
+// are also what a screen reader says, with the sentence for Builder (GR-A8). A failure has no
+// picture here, because its hint shows and announces it.
+const successes: Uses<ShownResult["star"]> = {
+  earned: ["success", "star"],
+  empty: ["success", "emptyStar"],
+  none: ["success"],
+};
+
+// Offered after a success beside playing again (GR-S4).
+const afterSuccess: Uses<"the next level"> = { "the next level": ["nextLevel"] };
+
 const onScreens: Readonly<Record<ScreenName, Uses<string>>> = {
   start: {
     "the first player": ["play"],
@@ -547,6 +688,14 @@ const onScreens: Readonly<Record<ScreenName, Uses<string>>> = {
     "a running reading": ["waiting"],
     "a level that could not be read": ["generalError", "tryAgain"],
     "a level that is gone": ["levelGone"],
+    "the blocks of the palette and of the program": ["move", "turn_left", "turn_right", "repeat"],
+    "the place of the next block": ["place"],
+    "moving the place": ["placeBack", "placeOn"],
+    "removing the chosen block": ["remove"],
+    "moving the chosen block": ["moveEarlier", "moveLater", "moveIn", "moveOut"],
+    "the count of a chosen repeat": ["fewer", "more"],
+    "a tap that the level refuses": ["programFull", "noRepeatHere"],
+    "a kept program that was dropped": ["levelChanged"],
     back: ["back"],
   },
   settings: {
@@ -580,6 +729,8 @@ test("art: each action and message of every screen has a picture", (t) => {
   }
   const tables = [
     ...[cardStates, notSent, failures, lostAnswers, codeNotices, removals, levelStates],
+    ...[blocks, editorControls, editorMessages],
+    ...[playControls, successes, afterSuccess],
     ...Object.values(onScreens),
   ];
   const used = new Set(tables.flatMap((uses) => Object.values(uses).flat()));
@@ -610,6 +761,89 @@ test("art: gone, locked and changed each have a picture and a name of their own"
   }
 });
 
+test("art: each block, control and refusal of the editor has its own picture and name", () => {
+  const editorParts = [
+    ...Object.entries(blockSigns).map(([key, sign]) => [key, blockFile(key), sign] as const),
+    ...Object.entries({ ...editorSigns, ...editorRefusalSigns }).map(
+      ([key, sign]) => [key, `pictures/${fileName(key)}.svg`, sign] as const,
+    ),
+  ];
+  // Four blocks, the insertion place, nine controls and two refusals.
+  assert.equal(editorParts.length, 4 + 1 + 9 + 2);
+  for (const [key, file, sign] of editorParts) {
+    assert.equal(pathOf(sign.picture), file, key);
+    assert.deepEqual(sign.name, pictureNames[key as keyof typeof pictureNames], key);
+  }
+  // Each sentence of a refusal has its sign (GR-E9).
+  assert.deepEqual(Object.keys(editorRefusalSigns), Object.keys(translations.editorRefusals));
+});
+
+// A small child mixes up a drawing and its mirror image, and no test above finds such a
+// pair. So the two turns also stand on tiles of different shape.
+test("art: the two turns stand on tiles of different shape", () => {
+  const tileOf = (block: BlockType) =>
+    /<svg[^>]*>\s*(<[^>]*>)/
+      .exec(files.get(blockFile(block)) ?? "")?.[1]
+      ?.replace(/ (?:fill|stroke)="[^"]*"/g, "");
+  const [left, right] = [tileOf("turn_left"), tileOf("turn_right")];
+  assert.ok(left !== undefined && right !== undefined);
+  assert.notEqual(left, right);
+});
+
+test("art: each control of a run and each picture of a success has its own picture and name", () => {
+  const parts = Object.entries({ ...playbackSigns, ...resultSigns });
+  // Four controls of a run, then the success, the empty star and two ways on.
+  assert.equal(parts.length, 4 + 4);
+  for (const [key, sign] of parts) {
+    assert.equal(pathOf(sign.picture), `pictures/${fileName(key)}.svg`, key);
+    assert.deepEqual(sign.name, pictureNames[key as keyof typeof pictureNames], key);
+  }
+});
+
+// GR-S2: a child sees the difference between the star and the empty star also in grey, by the
+// shape. It is the outline of the star, not filled and in dashes.
+test("art: the empty star is the outline of the star, not filled and in dashes", () => {
+  const read = (name: string) => files.get(`pictures/${name}.svg`) ?? "";
+  const outlineOf = (name: string) => /<path [^>]*>/.exec(read(name))?.[0] ?? "";
+  const attributeOf = (shape: string, attribute: string) =>
+    new RegExp(` ${attribute}="([^"]*)"`).exec(shape)?.[1];
+  const [star, empty] = [outlineOf("star"), outlineOf("empty-star")];
+  assert.ok(attributeOf(star, "d") !== undefined);
+  assert.equal(attributeOf(empty, "d"), attributeOf(star, "d"));
+  // The outline and nothing else, and nothing of it is filled.
+  assert.equal(read("empty-star").match(/<[a-z]/g)?.length, 2);
+  assert.match(read("empty-star"), /^<svg [^>]*fill="none"/);
+  assert.equal(attributeOf(empty, "fill"), undefined);
+  assert.match(attributeOf(star, "fill") ?? "", /^#/);
+  assert.match(attributeOf(empty, "stroke-dasharray") ?? "", /^\d+ \d+$/);
+  assert.equal(attributeOf(star, "stroke-dasharray"), undefined);
+});
+
+// Going back to the start and skipping to the end point two ways. So that a small child does
+// not mix them up as mirror images, they are made of different shapes.
+test("art: back to the start and skip to the end are made of different shapes", () => {
+  const shapesOf = (name: string) =>
+    (files.get(`pictures/${name}.svg`)?.match(/<(?:path|rect|circle|ellipse)\b/g) ?? []).sort();
+  const [back, skip] = [shapesOf("back-to-start"), shapesOf("skip")];
+  assert.ok(back.length > 0 && skip.length > 0);
+  assert.notDeepEqual(back, skip);
+});
+
+// The words of a success are about this run alone (GR-S3). This guards against the plain
+// ways to say otherwise; whether a sentence fits is for a person to read.
+test("art: the sentence of a success names no star, no loss and nothing earlier", () => {
+  // An Indonesian word may carry an ending, as in "bintangmu".
+  const other = /\b(?:bintang|hilang)|\b(?:stars?|lost|lose|lagi|tadi|before|earlier|again)\b/i;
+  for (const sentence of ["Bintangmu masih ada", "Kamu berhasil lagi", "You lost the star"]) {
+    assert.match(sentence, other);
+  }
+  for (const text of Object.values(translations.successTexts)) {
+    for (const language of languages) {
+      assert.doesNotMatch(text[language], other);
+    }
+  }
+});
+
 test("art: what must not be taken for something else has a picture of its own", () => {
   const apart = (uses: Uses<string>) => {
     const first = Object.values(uses).map(([picture]) => picture);
@@ -618,7 +852,20 @@ test("art: what must not be taken for something else has a picture of its own", 
   // A card that the server does not know, or that is only left here, offers no reading.
   apart(cardStates);
   apart(levelStates);
+  apart({ ...blocks, ...editorControls, ...editorMessages });
   // A code that was not checked does not look like one that did not work.
   apart({ failed: failures.recoveryFailed, limited: failures.rateLimited, lost: ["notKnown"] });
   assert.deepEqual(failures.recoveryBlocked, failures.rateLimited);
+  // Running, going on and the next level are not taken for each other, for the editor's
+  // arrows, or for playing, going back and trying again elsewhere.
+  apart({
+    ...playControls,
+    ...afterSuccess,
+    ...editorControls,
+    play: ["play"],
+    back: ["back"],
+    tryAgain: ["tryAgain"],
+  });
+  // The three successes differ in what they show.
+  assert.equal(new Set(Object.values(successes).map(String)).size, 3);
 });

@@ -515,6 +515,96 @@ test("state: each visit of the play screen reads its level once, also a return f
   assert.equal(one.fake.names().filter((name) => name === "runProgram").length, 0);
 });
 
+// A level as it is read, and the reading of it that waits.
+const readData = {
+  ...{ id: "first", version: 3, pathway: "explorer" as const },
+  ...{ grid: { width: 5, height: 5 }, walls: [], goal: { x: 1, y: 0 }, starTarget: null },
+  ...{ start: { x: 0, y: 0, direction: "east" as const } },
+  ...{ allowedBlocks: ["move" as const], nestingAllowed: false, maxBlocks: 12 },
+};
+
+// What the play session holds for the level that is shown.
+function played(app: AppState) {
+  const state = app.play.state();
+  assert.ok(state.kind === "level", state.kind);
+  return state;
+}
+
+test("state: what a child builds is there again when the same player opens the level again, and the reading says when it no longer fits", async () => {
+  const one = open();
+  one.app.listen(drawAtOnce);
+  const { place: held, screens, play } = one.app;
+  const reads = () => one.fake.calls.filter(({ name }) => name === "readLevel");
+  // Opens the level of the first player or of another one, and answers its reading.
+  async function openFirst(player: ProfileHandle, data = readData) {
+    const before = reads().length;
+    show(one, "pathway", player);
+    held.openMap("explorer");
+    held.openLevel({ id: "first", version: 3, position: 1, pathway: "explorer" });
+    assert.equal(reads().length, before + 1);
+    reads()[before]?.answer({ kind: "success", data });
+    await nextTurn();
+    return played(one.app);
+  }
+
+  assert.deepEqual((await openFirst(a)).editor.program, { blocks: [] });
+  play.edit({ kind: "add", block: "move" });
+  play.edit({ kind: "add", block: "move" });
+  const built = { blocks: [{ type: "move" }, { type: "move" }] };
+  assert.deepEqual(played(one.app).editor.program, built);
+
+  screens.goBack("map");
+  assert.deepEqual(play.state(), { kind: "nothing" });
+  const again = await openFirst(a);
+  assert.deepEqual([again.editor.program, again.dropped], [built, false]);
+
+  // The page cache begins another visit, which reads once more and finds the program.
+  one.page.tell("pagehide", { persisted: true });
+  one.page.tell("pageshow", { persisted: true });
+  assert.equal(reads().length, 3);
+  reads()[2]?.answer({ kind: "success", data: readData });
+  await nextTurn();
+  assert.deepEqual(played(one.app).editor.program, built);
+
+  // Another player has nothing of it, and neither has the first one after that.
+  assert.deepEqual((await openFirst(b)).editor.program, { blocks: [] });
+  assert.deepEqual((await openFirst(a)).editor.program, { blocks: [] });
+  play.edit({ kind: "add", block: "move" });
+  play.edit({ kind: "add", block: "move" });
+
+  // A level that now takes one block only: the program goes, and that is said once.
+  screens.goBack("map");
+  const changed = await openFirst(a, { ...readData, version: 4, maxBlocks: 1 });
+  assert.deepEqual([changed.editor.program, changed.dropped], [{ blocks: [] }, true]);
+  screens.goBack("map");
+  assert.equal((await openFirst(a, { ...readData, version: 4, maxBlocks: 1 })).dropped, false);
+});
+
+test("state: no way leads to a run, and a tap on Run would send nothing and leave the editor", async () => {
+  const one = open();
+  one.app.listen(drawAtOnce);
+  const { place: held, play } = one.app;
+  show(one, "pathway", a);
+  held.openMap("explorer");
+  held.openLevel({ id: "first", version: 3, position: 1, pathway: "explorer" });
+  one.fake.answer("readLevel", { kind: "success", data: readData });
+  await nextTurn();
+  play.edit({ kind: "add", block: "move" });
+  const before = one.fake.calls.length;
+
+  play.run();
+  await nextTurn();
+  assert.equal(one.fake.calls.length, before);
+  assert.equal(one.fake.names().filter((name) => name === "runProgram").length, 0);
+  const after = played(one.app);
+  assert.deepEqual(
+    [after.controls.editor, after.result, after.notice],
+    [true, undefined, undefined],
+  );
+  play.edit({ kind: "add", block: "move" });
+  assert.equal(played(one.app).editor.program.blocks.length, 2);
+});
+
 test("state: a player whom the server does not know when a level is read gets a marked card and is led to the start screen", async () => {
   const one = open();
   one.app.listen(drawAtOnce);

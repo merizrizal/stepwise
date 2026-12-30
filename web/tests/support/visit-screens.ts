@@ -7,6 +7,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { ScreenName } from "../../src/app/navigation.ts";
 import type { Language, Pathway } from "../../src/keys.ts";
+import type { BlockType } from "../../src/play/program.ts";
 import { languageKey } from "../../src/storage/language.ts";
 import { writeLockName } from "../../src/storage/locks.ts";
 import { type PictureName, translations } from "../../src/translations.ts";
@@ -54,6 +55,43 @@ export const picture = (page: Page, name: PictureName, language: Language = "id"
 // The board of the play screen, which is one picture with one name.
 export const board = (page: Page, language: Language = "id") =>
   page.getByRole("img", { name: translations.board.name[language], exact: true });
+
+// The controls of a screen as a screen reader names them, in the order in which they stand.
+export const buttonNames = (page: Page) =>
+  page.getByRole("button").evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")));
+// A block of the palette of the play screen, which stands in no list, unlike one of the program.
+export const paletteBlock = (page: Page, block: BlockType, language: Language = "id") =>
+  page
+    .getByRole("button", { name: translations.blockNames[block][language], exact: true })
+    .and(page.locator(":not(ol button)"));
+// The list of the program. The list of a recovery code is marked as not to be translated.
+export const program = (page: Page) => page.locator("main ol:not([translate])").first();
+export const programBlocks = (page: Page) => program(page).getByRole("button");
+// The one place where the next block goes.
+export const placeMark = (page: Page, language: Language = "id") =>
+  page.getByRole("img", { name: translations.editorPictures.place[language], exact: true });
+// The number of blocks and the longest program, as numerals.
+export const counter = (page: Page) => page.locator("main span[translate='no']", { hasText: "/" });
+
+// The program as it stands on the page, from top to bottom: the name of each block with "*"
+// for the chosen one, "|" for the place, and what a repeat holds in brackets.
+export const programOnPage = (page: Page): Promise<string> =>
+  program(page).evaluate((top) => {
+    const read = (list: Element): string =>
+      [...list.children]
+        .map((entry) => {
+          const block = entry.querySelector(":scope > button");
+          if (block === null) {
+            return "|";
+          }
+          const mark = block.getAttribute("aria-pressed") === "true" ? "*" : "";
+          const inside = entry.querySelector(":scope > ol");
+          const held = inside === null ? "" : `[${read(inside)}]`;
+          return `${block.getAttribute("aria-label")}${mark}${held}`;
+        })
+        .join(" ");
+    return read(top);
+  });
 
 // Where the older pathway has words, and the youngest one pictures with names.
 const shown = (

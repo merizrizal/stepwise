@@ -1,0 +1,24 @@
+/* The program as code. It is no control: a thin line, and nothing that looks as if it could be
+   tapped. It is as wide as the longest line there can be, a turn in a repeat in a repeat,
+   whatever the program is, so that nothing beside it moves while the program is built. A line
+   that does not fit goes on in the next one. */
+.preview {
+  width: calc(17ch + 18px);
+  max-width: 100%;
+  /* One line also for an empty program. */
+  min-height: calc(1.4em + 18px);
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--ink);
+  border-radius: 8px;
+  background: var(--surface);
+  font-family: ui-monospace, monospace;
+  font-size: 18px;
+  line-height: 1.4;
+  text-align: left;
+  white-space: pre-wrap;
+  /* No menu or selection after a long press, as on the board. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}

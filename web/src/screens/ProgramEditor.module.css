@@ -1,0 +1,184 @@
+/* On a tall window the tools stand above the program. On the two wide sizes they stand beside it
+   and stay in the window while the program scrolls (GR-F6). */
+.editor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap);
+  width: 100%;
+  min-width: 0;
+}
+
+.tools {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap);
+  max-width: 100%;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap);
+}
+
+/* Rows of four places. A control keeps its place when the controls of a chosen block come and
+   go, so that none moves away from under the finger. */
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.controlRow {
+  display: grid;
+  grid-template-columns: repeat(4, calc(var(--picture) + 2 * var(--line) + 4px));
+  gap: 8px;
+}
+
+/* Lower and narrower than other controls, and still larger than a target, so that three rows of
+   them stand in the column with the palette, the counter and an answer (GR-T4). */
+.controlRow > button {
+  padding: 2px;
+}
+
+/* The two of the place, and the two of a count, stand in the two middle places. */
+.controls > :nth-child(odd) > :first-child {
+  grid-column: 2;
+}
+
+/* A tablet held upright has the program below the controls. There all of them stand in one line
+   of nine places, so that choosing a block moves neither the block nor a control. */
+@media (min-width: 640px) and (orientation: portrait) {
+  .controls {
+    display: grid;
+    grid-template-columns: repeat(9, calc(var(--picture) + 2 * var(--line) + 4px));
+  }
+
+  .controlRow {
+    display: contents;
+  }
+
+  .controls > :nth-child(odd) > :first-child {
+    grid-column: auto;
+  }
+}
+
+.counter {
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+/* A live region: it is there also while it holds nothing. */
+.answer {
+  display: flex;
+}
+
+.note,
+.large {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+}
+
+.large {
+  flex-direction: column;
+}
+
+.note {
+  justify-content: center;
+}
+
+.program {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+}
+
+/* From top to bottom, in the order in which the program runs. */
+.list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A block of the program is a low row, so that many of them stand in the window. */
+.list button {
+  flex-direction: row;
+  gap: var(--gap);
+  padding: 2px 8px;
+}
+
+/* The chosen block has another shape besides the thicker line (WR-A4). */
+.list button[aria-pressed="true"] {
+  border-radius: 4px;
+  background: var(--notice);
+}
+
+/* Where the next block goes. */
+.place {
+  display: flex;
+  min-height: var(--target);
+}
+
+/* The number of times of a repeat. */
+.count {
+  min-width: 36px;
+  padding: 0 6px;
+  border: var(--line) solid var(--ink);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 28px;
+  line-height: 1.2;
+}
+
+/* A bracket around what a repeat holds. */
+.repeat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px;
+  border: var(--line) solid var(--ink);
+  border-radius: var(--round);
+}
+
+.repeat > .list {
+  min-width: 96px;
+  min-height: var(--target);
+  margin-left: 12px;
+  padding-left: 12px;
+  border-left: 8px solid var(--ink);
+}
+
+@media (min-width: 1000px) and (orientation: landscape) {
+  .editor {
+    flex: 1;
+    flex-direction: row;
+    align-items: flex-start;
+    width: auto;
+    gap: 24px;
+  }
+
+  .tools {
+    position: sticky;
+    top: var(--gap);
+    flex: none;
+    width: 260px;
+  }
+
+  .program {
+    flex: 1;
+    align-items: flex-start;
+    min-width: 0;
+  }
+}

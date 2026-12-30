@@ -15,6 +15,35 @@ export type LevelRefusalText = "levelGone" | "levelLocked" | "levelChanged";
 // The drawings made for those refusals. A locked level has the picture of the map.
 export type LevelRefusalPictureName = "levelGone" | "levelChanged";
 
+// The mark of the place where the next block goes, and the controls of the editor (GR-E2,
+// GR-E3, GR-E5, GR-E10). "Earlier" is higher up in the program, which runs from top to bottom.
+export type EditorPictureName =
+  | "place"
+  | "placeBack"
+  | "placeOn"
+  | "moveEarlier"
+  | "moveLater"
+  | "moveIn"
+  | "moveOut"
+  | "fewer"
+  | "more"
+  | "remove";
+
+// A tap on the editor that a rule of the level stands against (GR-E9). "noRepeatHere" is
+// for a level without nesting and for a third repeat inside two, so it says no depth.
+export type EditorRefusalText = "programFull" | "noRepeatHere";
+
+// The controls of a run and of its playback (GR-R1, GR-A5). To go on, the sign "goOn" of the
+// group "pictures" serves.
+export type PlaybackPictureName = "run" | "pause" | "backToStart" | "skip";
+
+// What stands with a success (GR-S1, GR-S2, GR-S6). For the star that was earned, the sign
+// "star" of the group "pictures" serves.
+export type ResultPictureName = "success" | "emptyStar" | "nextLevel" | "playAgain";
+
+// What Builder reads with a success (GR-S3).
+export type SuccessText = "reachedGoal";
+
 export type ExplanationText =
   "full" | "noStorage" | "newer" | "newerAndNotSaved" | "damaged" | "notSaved" | "notSavedForNewer";
 
@@ -84,6 +113,13 @@ type Translations = {
   levelRefusalPictures: Record<LevelRefusalPictureName, Text>;
   previewWords: Record<BlockType, Text>;
   board: Record<"name", Text>;
+  blockNames: Record<BlockType, Text>;
+  editorPictures: Record<EditorPictureName, Text>;
+  editorRefusals: Record<EditorRefusalText, Text>;
+  editorRefusalPictures: Record<EditorRefusalText, Text>;
+  playbackPictures: Record<PlaybackPictureName, Text>;
+  resultPictures: Record<ResultPictureName, Text>;
+  successTexts: Record<SuccessText, Text>;
   cards: Record<CardText, Text>;
   deletion: Record<DeletionText, Text>;
   explanations: Record<ExplanationText, Text>;
@@ -208,6 +244,67 @@ export const translations: Translations = {
   // that no approved group waits again.
   board: {
     name: { id: "Papan permainan", en: "Game board" },
+  },
+  // The name of each block, for a screen reader in both pathways. It is also the short word
+  // that Builder sees under the picture, so the two cannot differ (GR-E1). A number can follow
+  // the one of a repeat, as in "Ulangi 3".
+  blockNames: {
+    move: { id: "Maju", en: "Move" },
+    turn_left: { id: "Belok kiri", en: "Turn left" },
+    turn_right: { id: "Belok kanan", en: "Turn right" },
+    repeat: { id: "Ulangi", en: "Repeat" },
+  },
+  // What a screen reader says for the insertion place and the controls of the editor. A group
+  // of its own, so that the owner's approval of the group "pictures" stays.
+  editorPictures: {
+    place: { id: "Tempat blok berikutnya", en: "Place for the next block" },
+    placeBack: { id: "Naikkan tempat", en: "Move the place up" },
+    placeOn: { id: "Turunkan tempat", en: "Move the place down" },
+    moveEarlier: { id: "Naikkan blok", en: "Move the block up" },
+    moveLater: { id: "Turunkan blok", en: "Move the block down" },
+    moveIn: { id: "Masukkan ke Ulangi", en: "Put into the repeat" },
+    moveOut: { id: "Keluarkan dari Ulangi", en: "Take out of the repeat" },
+    fewer: { id: "Kurangi ulangan", en: "Fewer times" },
+    more: { id: "Tambah ulangan", en: "More times" },
+    remove: { id: "Hapus blok", en: "Remove the block" },
+  },
+  // What Builder reads beside the counter when a tap is refused. None judges the program.
+  editorRefusals: {
+    programFull: {
+      id: "Bloknya sudah paling banyak, tidak bisa ditambah lagi.",
+      en: "No more blocks fit in this level.",
+    },
+    noRepeatHere: {
+      id: "Blok Ulangi tidak bisa masuk ke sini.",
+      en: "A Repeat block cannot go in here.",
+    },
+  },
+  // What a screen reader says for the pictures of those refusals.
+  editorRefusalPictures: {
+    programFull: { id: "Blok sudah penuh", en: "No room for more blocks" },
+    noRepeatHere: { id: "Ulangi tidak bisa di sini", en: "No repeat goes here" },
+  },
+  // What a screen reader says for the controls of a run and of its playback. A group of its
+  // own, so that the owner's approval of the group "pictures" stays.
+  playbackPictures: {
+    run: { id: "Jalankan", en: "Run" },
+    pause: { id: "Jeda", en: "Pause" },
+    backToStart: { id: "Kembali ke kotak awal", en: "Back to the start square" },
+    skip: { id: "Lompat ke akhir", en: "Skip to the end" },
+  },
+  // What a screen reader says for what stands with a success. The names of the success and of
+  // its star are also how the success is announced. None speaks of a star that is lost or was
+  // earned before (GR-S3).
+  resultPictures: {
+    success: { id: "Sampai di tujuan", en: "Reached the goal" },
+    emptyStar: { id: "Bintang kosong", en: "Empty star" },
+    nextLevel: { id: "Level berikutnya", en: "Next level" },
+    playAgain: { id: "Main lagi", en: "Play again" },
+  },
+  // What Builder reads with a success. It speaks of this run alone, and it is the same with a
+  // star, with an empty star and on a level without a star target (GR-S3).
+  successTexts: {
+    reachedGoal: { id: "Kamu berhasil sampai di tujuan!", en: "You made it to the goal!" },
   },
   // On the card of a player, and in the question before a card is taken away. They speak
   // of the card, because that is all that goes, and none of them sounds like a lock

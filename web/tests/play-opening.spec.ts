@@ -35,9 +35,18 @@ import {
 } from "./support/profiles.ts";
 import { test as base, expect, type StepwiseServer, startServer } from "./support/server.ts";
 import type { Recorder } from "./support/test.ts";
-import { anyLevel, board, card, choice, control, deleteOnServer } from "./support/visit-screens.ts";
+import {
+  anyLevel,
+  board,
+  buttonNames,
+  card,
+  choice,
+  control,
+  deleteOnServer,
+  paletteBlock,
+} from "./support/visit-screens.ts";
 
-const { pictures: names, errors, levelRefusals } = translations;
+const { pictures: names, errors, levelRefusals, blockNames, editorPictures } = translations;
 
 // The test levels, each at a place where the import allows it, or other levels of one test.
 const test = base.extend<{ plan: TreePlan }>({
@@ -134,8 +143,16 @@ async function expectBoard(page: Page, content: LevelContent): Promise<void> {
   await expect.poll(() => drawnBoard(page)).toEqual(documented(content));
   await expect(waiting(page)).toHaveCount(0);
   await expect(tryAgain(page)).toHaveCount(0);
-  // The way back, and nothing else to tap.
-  await expect(page.getByRole("button")).toHaveCount(1);
+  // The way back and the editor of an empty program: the blocks of this level and the two controls
+  // of the place. Nothing else to tap, so nothing that would run a program.
+  await expect
+    .poll(() => buttonNames(page))
+    .toEqual([
+      names.back.id,
+      ...content.allowedBlocks.map((block) => blockNames[block].id),
+      editorPictures.placeBack.id,
+      editorPictures.placeOn.id,
+    ]);
 }
 
 async function expectWaiting(page: Page, position: number): Promise<void> {
@@ -584,10 +601,11 @@ test("play opening: the board is one picture with one name in the language of th
     await expect(page.locator("#root [style]")).toHaveCount(0);
     await expect(number(page)).toHaveText("1");
     expect(await number(page).evaluate((element) => element.closest("ol, ul") === null)).toBe(true);
-    // Only the way back is reached by the keyboard.
+    // The keyboard goes from the way back to the blocks of the palette, not into the board.
     await page.keyboard.press("Tab");
     await expect(back(page, language)).toBeFocused();
     await page.keyboard.press("Tab");
+    await expect(paletteBlock(page, "move", language)).toBeFocused();
     expect(
       await page.evaluate(() => document.activeElement?.closest("[role='img']") ?? null),
     ).toBeNull();

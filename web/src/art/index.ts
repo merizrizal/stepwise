@@ -9,10 +9,15 @@
 
 import type { Direction } from "../api/play-answers.ts";
 import type { AvatarKey, Pathway } from "../keys.ts";
+import type { BlockType } from "../play/program.ts";
 import {
+  type EditorPictureName,
+  type EditorRefusalText,
   type LevelRefusalPictureName,
   type LevelRefusalText,
   type PictureName,
+  type PlaybackPictureName,
+  type ResultPictureName,
   type Text,
   translations,
 } from "../translations.ts";
@@ -109,6 +114,55 @@ export const characterPictures: Readonly<Record<Direction, string>> = {
   west: new URL("./board/character-west.svg", import.meta.url).href,
 };
 
+// The drawings of the four blocks, the same in the palette and in the program (GR-E1). The
+// two turns differ in the shape and the shade of their tiles, not only as mirror images.
+export const blockPictures: Readonly<Record<BlockType, string>> = {
+  move: new URL("./blocks/move.svg", import.meta.url).href,
+  turn_left: new URL("./blocks/turn-left.svg", import.meta.url).href,
+  turn_right: new URL("./blocks/turn-right.svg", import.meta.url).href,
+  repeat: new URL("./blocks/repeat.svg", import.meta.url).href,
+};
+
+// The mark of the insertion place and the controls of the editor. Up and down in them mean
+// earlier and later in a program that runs from top to bottom.
+export const editorPictures: Readonly<Record<EditorPictureName, string>> = {
+  place: new URL("./pictures/place.svg", import.meta.url).href,
+  placeBack: new URL("./pictures/place-back.svg", import.meta.url).href,
+  placeOn: new URL("./pictures/place-on.svg", import.meta.url).href,
+  moveEarlier: new URL("./pictures/move-earlier.svg", import.meta.url).href,
+  moveLater: new URL("./pictures/move-later.svg", import.meta.url).href,
+  moveIn: new URL("./pictures/move-in.svg", import.meta.url).href,
+  moveOut: new URL("./pictures/move-out.svg", import.meta.url).href,
+  fewer: new URL("./pictures/fewer.svg", import.meta.url).href,
+  more: new URL("./pictures/more.svg", import.meta.url).href,
+  remove: new URL("./pictures/remove.svg", import.meta.url).href,
+};
+
+// The drawings made for the refusals of the editor.
+export const editorRefusalPictures: Readonly<Record<EditorRefusalText, string>> = {
+  programFull: new URL("./pictures/program-full.svg", import.meta.url).href,
+  noRepeatHere: new URL("./pictures/no-repeat-here.svg", import.meta.url).href,
+};
+
+// The controls of a run and of its playback. To go on, the sign "goOn" of the list "pictures"
+// serves. Run is the mouse of the board on its way, so that it is not taken for the sign for
+// playing on the start screen.
+export const playbackPictures: Readonly<Record<PlaybackPictureName, string>> = {
+  run: new URL("./pictures/run.svg", import.meta.url).href,
+  pause: new URL("./pictures/pause.svg", import.meta.url).href,
+  backToStart: new URL("./pictures/back-to-start.svg", import.meta.url).href,
+  skip: new URL("./pictures/skip.svg", import.meta.url).href,
+};
+
+// What stands with a success. The empty star is the outline of the star in dashes, so that it
+// differs from it by its shape too and not only in colour (GR-S2).
+export const resultPictures: Readonly<Record<ResultPictureName, string>> = {
+  success: new URL("./pictures/success.svg", import.meta.url).href,
+  emptyStar: new URL("./pictures/empty-star.svg", import.meta.url).href,
+  nextLevel: new URL("./pictures/next-level.svg", import.meta.url).href,
+  playAgain: new URL("./pictures/play-again.svg", import.meta.url).href,
+};
+
 // For a profile that cannot be read now, and for an avatar key that this version does not
 // know (WR-P4, WR-P6).
 export const neutralPicture = new URL("./neutral.svg", import.meta.url).href;
@@ -167,6 +221,28 @@ const refusalSignOf = (name: LevelRefusalPictureName): Sign => ({
   picture: levelRefusalPictures[name],
   name: translations.levelRefusalPictures[name],
 });
+
+// Puts each picture of a list together with its name in a group of translations.ts.
+const signsOf = <Name extends string>(
+  addresses: Readonly<Record<Name, string>>,
+  names: Readonly<Record<Name, Text>>,
+): Readonly<Record<Name, Sign>> =>
+  Object.fromEntries(
+    Object.entries<string>(addresses).map(([name, picture]) => [
+      name,
+      { picture, name: names[name as Name] },
+    ]),
+  ) as Record<Name, Sign>;
+
+export const blockSigns = signsOf(blockPictures, translations.blockNames);
+export const editorSigns = signsOf(editorPictures, translations.editorPictures);
+// The sign beside each text of a refused tap, by the name of the text (GR-E9).
+export const editorRefusalSigns = signsOf(
+  editorRefusalPictures,
+  translations.editorRefusalPictures,
+);
+export const playbackSigns = signsOf(playbackPictures, translations.playbackPictures);
+export const resultSigns = signsOf(resultPictures, translations.resultPictures);
 
 // The sign beside each text of a refused level, by the name of the text (GR-C4).
 export const levelRefusalSigns: Readonly<Record<LevelRefusalText, Sign>> = {

@@ -1,7 +1,7 @@
 // The command for the checks that a person does (task 04, V-18 and V-19): the built app with a
-// real Stepwise server and a temporary database, 15 levels in each pathway and three players with
-// progress. "npm run build" comes first, then "npm run review", and Ctrl+C ends it. Test tooling
-// only: nothing here is part of the build.
+// real Stepwise server and a temporary database, 15 levels in each pathway, some of them with
+// "repeat", and three players with progress. "npm run build" comes first, then "npm run review",
+// and Ctrl+C ends it. Test tooling only: nothing here is part of the build.
 //
 // It prints the recovery codes of its own players, which are good for nothing once it has ended.
 // It prints no player ID.
@@ -19,7 +19,7 @@ import type { Language, Pathway } from "../../src/keys.ts";
 import { avatarName, nicknameWord, pathwayName } from "../../src/text.ts";
 import buildCommands, { commandFolder } from "./build-commands.ts";
 import { replaceCode } from "./codes.ts";
-import { numberedLevels, solveLevel, writeTree } from "./levels.ts";
+import { numberedLevels, solveLevel, type TreeLevel, testLevels, writeTree } from "./levels.ts";
 import { startPreview } from "./preview.ts";
 import { type MadeProfile, makeProfiles } from "./profiles.ts";
 import { openPlace, type StepwiseServer, startServer } from "./server.ts";
@@ -47,6 +47,27 @@ End with Ctrl+C. Everything is then removed.`;
 const build = fileURLToPath(new URL("../../dist", import.meta.url));
 const levelsOfEachPathway = 15;
 
+// The levels of each pathway in their order: straight ones, and some written by hand that show more
+// of the editor, each at a position where the import allows it. Explorer: walls and turns, a
+// palette of two blocks, and "repeat" at position 9. Builder: "repeat" at position 4, and a repeat
+// in a repeat at position 9.
+const levelsOf: Readonly<Record<Pathway, readonly TreeLevel[]>> = {
+  explorer: [
+    testLevels.wallsAndTurns,
+    testLevels.fewBlocks,
+    ...numberedLevels("explorer", 8).slice(2),
+    testLevels.explorerRepeat,
+    ...numberedLevels("explorer", levelsOfEachPathway).slice(9),
+  ],
+  builder: [
+    ...numberedLevels("builder", 3),
+    testLevels.builderRepeat,
+    ...numberedLevels("builder", 8).slice(4),
+    testLevels.builderNested,
+    ...numberedLevels("builder", levelsOfEachPathway).slice(9),
+  ],
+};
+
 // Hides the words and leaves what is no word (WR-A1): the characters of a code and of the keys,
 // the numbers of the levels, the ages and the numerals of the cues. It hides only the paint of
 // the letters, so every control keeps its name, its size and its place. The selectors follow the
@@ -69,6 +90,11 @@ main ol button > span > img + span,
 /* The ages on the two pathways. */
 button[aria-pressed] > span > img + span + span {
   -webkit-text-fill-color: currentcolor !important;
+}
+/* The code preview is marked as not to be translated, as the numbers are, but it is made of
+   words. So it is hidden again. */
+pre[translate="no"] {
+  -webkit-text-fill-color: transparent !important;
 }
 `;
 
@@ -130,11 +156,12 @@ interface Wanted {
   readonly solved: Readonly<Partial<Record<Pathway, number>>>;
 }
 
-// The second level of a pathway is solved without a star.
+// The second level of a pathway is solved without a star. The second and the third player stand at
+// position 9, of Explorer and of Builder.
 const wanted: readonly Wanted[] = [
   { language: "id", solved: { explorer: levelsOfEachPathway, builder: 1 } },
-  { language: "id", solved: { explorer: 2 } },
-  { language: "en", solved: { builder: 3 } },
+  { language: "id", solved: { explorer: 8 } },
+  { language: "en", solved: { builder: 8 } },
 ];
 
 interface Player {
@@ -149,9 +176,15 @@ async function preparePlayers(server: StepwiseServer): Promise<Player[]> {
     const { language, solved } = wanted[at] as Wanted;
     const progress: string[] = [];
     for (const [pathway, count] of Object.entries(solved) as [Pathway, number][]) {
-      for (let level = 1; level <= count; level += 1) {
-        const id = `${pathway}-${level}`;
-        await solveLevel(server, profile.id(), { pathway, id, star: level !== 2 });
+      for (const [position, { id, contents }] of levelsOf[pathway].slice(0, count).entries()) {
+        const content = contents?.[0];
+        await solveLevel(server, profile.id(), {
+          pathway,
+          id,
+          star: position !== 1,
+          // Without contents of its own the level is a straight one.
+          ...(content === undefined ? {} : { content }),
+        });
       }
       progress.push(`${pathwayName(pathway, "en")} ${count}`);
     }
@@ -287,10 +320,7 @@ async function review({ host, port, hidesWords }: Options): Promise<void> {
       directory = join(own, "build-without-words");
       await copyWithoutWords(directory);
     }
-    const levels = writeTree({
-      explorer: numberedLevels("explorer", levelsOfEachPathway),
-      builder: numberedLevels("builder", levelsOfEachPathway),
-    });
+    const levels = writeTree(levelsOf);
     const place = await withoutViteHandlers(() => openPlace(directory));
     undo.push(() => place.close());
     const server = await withoutViteHandlers(() => startServer(place, { levels }));

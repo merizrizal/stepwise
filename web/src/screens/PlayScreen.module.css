@@ -1,9 +1,15 @@
-/* The number stands above the board, or above what stands in its place. */
+/* The number stands above the board and the editor, or above what stands in their place. */
 .play {
   display: flex;
   flex-direction: column;
   align-items: center;
   width: 100%;
+}
+
+/* With the editor it begins at the top and is not centred, so that the board and the palette stay
+   where they are while the program grows. */
+.withEditor {
+  flex: 1;
 }
 
 .number {
@@ -29,4 +35,92 @@
 
 .again {
   margin-top: var(--gap);
+}
+
+/* The board above the editor. On the two wide sizes it stands beside the editor and stays in the
+   window while the program scrolls (GR-F6, GR-T4). */
+.level {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap);
+  width: 100%;
+}
+
+/* A square whose side follows from the window, so that 5 by 5 to 8 by 8 cells fit the three sizes
+   without scrolling (WR-A6), with room for the frame and the number above it and for one row of
+   controls with words below it. */
+.stage {
+  width: min(512px, 100%, max(280px, calc(100vh - 300px)));
+}
+
+/* Around an editor without a code preview: for the layout this box is not there. */
+.plain {
+  display: contents;
+}
+
+/* Around an editor with a code preview. The editor, which is the first box in here, gives up its
+   own box, so that its tools and its program are laid out here with the preview. */
+.withPreview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap);
+  width: 100%;
+  min-width: 0;
+}
+
+.withPreview > div:first-child {
+  display: contents;
+}
+
+/* A tablet held upright: the tools have a line of their own, and the preview stands to the right
+   of the program, from its top. The column of the program has a least width, wide enough for a
+   turn in a repeat in a repeat, so that neither moves sideways while the program grows. */
+@media (min-width: 640px) and (orientation: portrait) {
+  .withPreview {
+    flex-flow: row wrap;
+    align-items: flex-start;
+    justify-content: center;
+    column-gap: 24px;
+  }
+
+  .withPreview > div:first-child > div:first-child {
+    flex-basis: 100%;
+  }
+
+  .withPreview > div:first-child > div:last-child {
+    min-width: 320px;
+  }
+}
+
+/* On the two wide sizes the tools stay at the left and the preview stands below the program: the
+   column of the program is too narrow for both side by side. */
+@media (min-width: 1000px) and (orientation: landscape) {
+  .withPreview {
+    display: grid;
+    flex: 1;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    column-gap: 24px;
+    width: auto;
+  }
+
+  .withPreview > div:first-child > div:first-child {
+    grid-row: 1 / span 2;
+  }
+
+  .level {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 24px;
+  }
+
+  .stage {
+    position: sticky;
+    top: var(--gap);
+    flex: none;
+  }
 }

@@ -20,7 +20,8 @@ import type { BrowserContext, Locator, Page, Route } from "@playwright/test";
 import { codeKeys } from "../src/app/code-input.ts";
 import { type ScreenName, screenNames } from "../src/app/navigation.ts";
 import { cueSign } from "../src/art/index.ts";
-import { type Language, languages, type Pathway } from "../src/keys.ts";
+import { type Language, languages, type Pathway, pathways } from "../src/keys.ts";
+import type { BlockType } from "../src/play/program.ts";
 import { notSavedName } from "../src/screens/explanations.ts";
 import { levelFace } from "../src/screens/level-map.ts";
 import { pathwayChoices } from "../src/screens/pathway-choice.ts";
@@ -33,6 +34,7 @@ import { placesHold, recoverPath, typeCode } from "./support/codes.ts";
 import { holdAnswers, holdElsewhere, silenceReadings } from "./support/held.ts";
 import {
   importLevels,
+  type LevelContent,
   listLevels,
   numberedLevels,
   solveBefore,
@@ -59,7 +61,10 @@ import {
   newCode,
   openStored,
   type Parts,
+  paletteBlock,
   prepare,
+  programBlocks,
+  programOnPage,
   type Recipe,
   recipes,
 } from "./support/visit-screens.ts";
@@ -264,6 +269,9 @@ const pathwayNames = (language: Language) =>
 // What a state of the play screen has beside the way back.
 interface LevelState extends Partial<Omit<Shown, "moved">> {
   readonly boards?: number;
+  // The code preview, as GR-V2 reads it: each run of white space is one space. Left out: there is
+  // none.
+  readonly code?: string;
 }
 
 interface State {
@@ -277,17 +285,50 @@ const fifteen = {
   builder: numberedLevels("builder", 1),
 };
 const mapPlan: TreePlan = { builder: numberedLevels("builder", 1) };
-// A level with walls at the first place of the youngest pathway and one behind it, and an 8 by 8
-// level at the ninth place of the older one, from which the import allows nesting.
+const [fewContent] = testLevels.fewBlocks.contents;
+// A palette of two blocks for the older pathway, on its smallest grid.
+const builderFew = { id: "builder-few", contents: [{ ...fewContent, size: 6 }] as const };
+// A level with walls at the first place of the youngest pathway and one with "repeat" at the
+// ninth, from which the import allows it, and an 8 by 8 level at the ninth place of the older
+// one, from which the import allows nesting.
 const levelPlan = {
-  explorer: [testLevels.wallsAndTurns, testLevels.fewBlocks],
-  builder: [...numberedLevels("builder", 8), testLevels.builderNested],
+  explorer: [
+    testLevels.wallsAndTurns,
+    testLevels.fewBlocks,
+    testLevels.noStarTarget,
+    ...numberedLevels("explorer", 8).slice(3),
+    testLevels.explorerRepeat,
+  ],
+  builder: [builderFew, ...numberedLevels("builder", 8).slice(1), testLevels.builderNested],
 } satisfies TreePlan;
-// The same with the first level of the youngest pathway retired.
+// The same with the first level of the youngest pathway retired, and one level more so that the
+// level with "repeat" keeps its place.
 const withoutFirst: TreePlan = {
   ...levelPlan,
-  explorer: [testLevels.fewBlocks],
+  explorer: [
+    testLevels.fewBlocks,
+    testLevels.noStarTarget,
+    ...numberedLevels("explorer", 9).slice(3),
+    testLevels.explorerRepeat,
+  ],
   retired: { explorer: [testLevels.wallsAndTurns] },
+};
+// The same with a later version of the first level of each pathway, which takes one block less
+// than the levels of the states have when they are full.
+const fewerBlocks = (content: LevelContent, maxBlocks: number) =>
+  [content, { ...content, maxBlocks }] as const;
+const narrowed: TreePlan = {
+  explorer: [
+    {
+      id: testLevels.wallsAndTurns.id,
+      contents: fewerBlocks(testLevels.wallsAndTurns.contents[0], 10),
+    },
+    ...levelPlan.explorer.slice(1),
+  ],
+  builder: [
+    { id: builderFew.id, contents: fewerBlocks(builderFew.contents[0], 11) },
+    ...levelPlan.builder.slice(1),
+  ],
 };
 // The one level of the youngest pathway that the server has without a plan of a test.
 const firstLevel = "/api/v1/levels/explorer-straight-run";
@@ -317,18 +358,207 @@ async function fillMap({ server }: Scene, profile: MadeProfile): Promise<void> {
 
 const levels = (page: Page) => page.locator("ol").getByRole("button");
 
-// What stands on the play screen. The number is a numeral and so none of the texts that are read,
-// and the board is one picture whose drawings have no names: each state asks for both.
+// What stands on the play screen. The number is a numeral and the code of Builder is code, both
+// marked as not to be translated and so none of the texts that are read, and the board is one
+// picture whose drawings have no names: each state asks for all three.
 async function levelShows(
   { page, language }: Scene,
   profile: MadeProfile | undefined,
   number: number,
-  { boards = 0, controls = back(language), texts = [], pictures = [] }: LevelState = {},
+  { boards = 0, controls = back(language), texts = [], pictures = [], code }: LevelState = {},
 ): Promise<Shown> {
   // The board first, so that with one the number is asked for after the answer of the level.
   await expect(board(page, language)).toHaveCount(boards);
   await expect(page.locator("main p[translate='no']")).toHaveText(String(number));
+  await expect
+    .poll(async () =>
+      (await page.locator("main pre[translate='no']").allTextContents()).map((one) =>
+        one.replace(/\s+/g, " "),
+      ),
+    )
+    .toEqual(code === undefined ? [] : [code]);
   return withFrame(profile, 1, language, { controls, texts, pictures });
+}
+
+const placeName = (language: Language) => translations.editorPictures.place[language];
+const blockNames = (language: Language, blocks: readonly BlockType[]) =>
+  blocks.map((block) => translations.blockNames[block][language]);
+
+// The controls of a level with its editor, in the order of the page: the way back, the palette,
+// what moves the place, what a chosen block or a chosen repeat has, and the blocks of the program.
+function editorControls(
+  language: Language,
+  palette: readonly BlockType[],
+  { chosen, program = [] }: { chosen?: "block" | "repeat"; program?: readonly string[] } = {},
+): string[] {
+  const { placeBack, placeOn, remove, moveEarlier, moveLater, moveIn, moveOut, fewer, more } =
+    translations.editorPictures;
+  const ofBlock = [remove, moveEarlier, moveLater, moveIn, moveOut];
+  const signs = [
+    placeBack,
+    placeOn,
+    ...(chosen === undefined ? [] : ofBlock),
+    ...(chosen === "repeat" ? [fewer, more] : []),
+  ];
+  return [
+    ...back(language),
+    ...blockNames(language, palette),
+    ...signs.map((one) => one[language]),
+    ...program,
+  ];
+}
+
+const turning = ["move", "turn_left", "turn_right"] as const;
+const everyBlock = [...turning, "repeat"] as const;
+
+// To a level of the map, with the levels before it solved.
+async function openLevelAt(scene: Scene, pathway: Pathway, position: number): Promise<Parts> {
+  const parts = await arrive(scene, "map", {
+    pathway,
+    before: async ({ made: own }) => {
+      if (position > 1) {
+        const id = (own[0] as MadeProfile).id();
+        await solveBefore(scene.server, id, levelPlan, pathway, position);
+      }
+    },
+  });
+  await levels(scene.page)
+    .nth(position - 1)
+    .click();
+  await expect(board(scene.page, scene.language)).toBeVisible();
+  return parts;
+}
+
+async function addBlocks({ page, language }: Scene, ...blocks: BlockType[]): Promise<void> {
+  for (const block of blocks) {
+    await paletteBlock(page, block, language).click();
+  }
+}
+
+// The name of a repeat as it begins: twice.
+const twice = (language: Language) => `${translations.blockNames.repeat[language]} 2`;
+
+// The code of the longest program of the states below: moves in two repeats.
+const longestCode = `repeat 2 { repeat 2 { ${Array<string>(18).fill("move()").join(" ")} } }`;
+
+// What a program brings to the play screen, for one pathway.
+function editorStates(pathway: Pathway): readonly State[] {
+  const isBuilder = pathway === "builder";
+  return [
+    {
+      name: `a nested program with a chosen block, ${pathway}`,
+      async set(scene) {
+        const { page, language } = scene;
+        const parts = await openLevelAt(scene, pathway, 9);
+        const [move, , right] = blockNames(language, turning);
+        const left = translations.blockNames.turn_left[language];
+        await addBlocks(
+          scene,
+          ...(isBuilder ? (["repeat", "move"] as const) : (["move"] as const)),
+        );
+        await addBlocks(scene, "repeat", isBuilder ? "turn_right" : "turn_left");
+        if (!isBuilder) {
+          await addBlocks(scene, "move");
+        }
+        const chosen = programBlocks(page).nth(isBuilder ? 3 : 2);
+        await chosen.click();
+        await expect(chosen).toHaveAttribute("aria-pressed", "true");
+        const program = isBuilder
+          ? [twice(language), move, twice(language), right]
+          : [move, twice(language), left, move];
+        return levelShows(scene, parts.made[0], 9, {
+          boards: 1,
+          controls: editorControls(language, everyBlock, {
+            chosen: "block",
+            program: program as string[],
+          }),
+          pictures: [placeName(language)],
+          ...(isBuilder ? { code: "repeat 2 { move() repeat 2 { turn_right() } }" } : {}),
+        });
+      },
+    },
+    {
+      name: `the longest program with its refusal, ${pathway}`,
+      async set(scene) {
+        const { language } = scene;
+        const parts = await openLevelAt(scene, pathway, 9);
+        const [move] = blockNames(language, turning) as [string, string, string];
+        const repeats = isBuilder ? 2 : 1;
+        const moves = (isBuilder ? 20 : 12) - repeats;
+        await addBlocks(scene, ...Array<BlockType>(repeats).fill("repeat"));
+        await addBlocks(scene, ...Array<BlockType>(moves + 1).fill("move"));
+        const { programFull } = translations.editorRefusals;
+        return levelShows(scene, parts.made[0], 9, {
+          boards: 1,
+          controls: editorControls(language, everyBlock, {
+            program: [
+              ...Array<string>(repeats).fill(twice(language)),
+              ...Array<string>(moves).fill(move),
+            ],
+          }),
+          texts: isBuilder ? [programFull[language]] : [],
+          pictures: [
+            placeName(language),
+            ...(isBuilder ? [] : [translations.editorRefusalPictures.programFull[language]]),
+          ],
+          ...(isBuilder ? { code: longestCode } : {}),
+        });
+      },
+    },
+    {
+      // The most that the column of the editor holds: every control and the answer.
+      name: `a chosen repeat with its refusal in the longest program, ${pathway}`,
+      async set(scene) {
+        const { page, language } = scene;
+        const parts = await openLevelAt(scene, pathway, 9);
+        const [move] = blockNames(language, turning) as [string, string, string];
+        const repeats = isBuilder ? 2 : 1;
+        const moves = (isBuilder ? 20 : 12) - repeats;
+        await addBlocks(scene, ...Array<BlockType>(repeats).fill("repeat"));
+        await addBlocks(scene, ...Array<BlockType>(moves).fill("move"));
+        const chosen = programBlocks(page).first();
+        await chosen.click();
+        await expect(chosen).toHaveAttribute("aria-pressed", "true");
+        await addBlocks(scene, "move");
+        const { programFull } = translations.editorRefusals;
+        return levelShows(scene, parts.made[0], 9, {
+          boards: 1,
+          controls: editorControls(language, everyBlock, {
+            chosen: "repeat",
+            program: [
+              ...Array<string>(repeats).fill(twice(language)),
+              ...Array<string>(moves).fill(move),
+            ],
+          }),
+          texts: isBuilder ? [programFull[language]] : [],
+          pictures: [
+            placeName(language),
+            ...(isBuilder ? [] : [translations.editorRefusalPictures.programFull[language]]),
+          ],
+          ...(isBuilder ? { code: longestCode } : {}),
+        });
+      },
+    },
+    {
+      name: `a program that was dropped because the level changed, ${pathway}`,
+      async set(scene) {
+        const { page, server, language } = scene;
+        const parts = await openLevelAt(scene, pathway, 1);
+        await addBlocks(scene, ...Array<BlockType>(isBuilder ? 12 : 11).fill("move"));
+        await control(page, "back", language).click();
+        await importLevels(server, narrowed);
+        await levels(page).first().click();
+        return levelShows(scene, parts.made[0], 1, {
+          boards: 1,
+          controls: editorControls(language, isBuilder ? ["move", "turn_right"] : turning),
+          texts: [translations.levelRefusals.levelChanged[language]],
+          pictures: [placeName(language)],
+          // The program begins empty again, and so does its code.
+          ...(isBuilder ? { code: "" } : {}),
+        });
+      },
+    },
+  ];
 }
 
 function settingsShows(language: Language, more: readonly string[] = []): string[] {
@@ -864,9 +1094,14 @@ const states: Readonly<Record<ScreenName, readonly State[]>> = {
     {
       name: "a 5 by 5 level with walls",
       async set(scene) {
+        const { language } = scene;
         const parts = await arrive(scene, "map");
         await levels(scene.page).first().click();
-        return levelShows(scene, parts.made[0], 1, { boards: 1 });
+        return levelShows(scene, parts.made[0], 1, {
+          boards: 1,
+          controls: editorControls(language, turning),
+          pictures: [placeName(language)],
+        });
       },
     },
     {
@@ -879,7 +1114,13 @@ const states: Readonly<Record<ScreenName, readonly State[]>> = {
             solveBefore(server, (own[0] as MadeProfile).id(), levelPlan, "builder", 9),
         });
         await levels(page).nth(8).click();
-        return levelShows(scene, parts.made[0], 9, { boards: 1 });
+        const { language } = scene;
+        return levelShows(scene, parts.made[0], 9, {
+          boards: 1,
+          controls: editorControls(language, everyBlock),
+          pictures: [placeName(language)],
+          code: "",
+        });
       },
     },
     {
@@ -1217,19 +1458,30 @@ const isFocusInScreen = (page: Page) =>
 // The screens whose states need other levels than those of the server without a plan.
 const statePlans: Partial<Record<ScreenName, TreePlan>> = { map: mapPlan, level: levelPlan };
 
-for (const screen of screenNames) {
+// What is measured together: the states of each screen, and apart from them those that a program
+// brings to the play screen, which in one test would come close to its time limit.
+const measured = [
+  ...screenNames.map((screen) => ({ screen, what: screen as string, list: states[screen] })),
+  ...pathways.map((pathway) => ({
+    screen: "level" as const,
+    what: `level with a program of the ${pathway} pathway`,
+    list: editorStates(pathway),
+  })),
+];
+
+for (const { screen, what, list } of measured) {
   test.describe(() => {
     test.use({ plan: statePlans[screen] });
 
     for (const language of languages) {
-      test(`every screen: ${screen}, in ${language}: in every state and at three sizes each control reacts on 48 by 48, with the name and the picture of the file, nothing is wider than the window, each message has a picture, and the keyboard shows where it is`, async ({
+      test(`every screen: ${what}, in ${language}: in every state and at three sizes each control reacts on 48 by 48, with the name and the picture of the file, nothing is wider than the window, each message has a picture, and the keyboard shows where it is`, async ({
         context,
         server,
         recorder,
       }) => {
         const faults: string[] = [];
         let controls = 0;
-        for (const state of states[screen]) {
+        for (const state of list) {
           await onNewPage(context, recorder, async (page) => {
             await page.setViewportSize(laptop);
             const shown = await state.set({ page, server, recorder, language });
@@ -1257,7 +1509,7 @@ for (const screen of screenNames) {
         expect(faults).toEqual([]);
         test.info().annotations.push({
           type: "measured",
-          description: `${states[screen].length} states, ${controls} controls, ${sizes.length} sizes`,
+          description: `${list.length} states, ${controls} controls, ${sizes.length} sizes`,
         });
       });
     }
@@ -1335,6 +1587,126 @@ async function startWith(scene: Scene, count: number): Promise<readonly MadeProf
   const own = await made(scene.server, scene.language, count);
   await openStored(scene.page, scene.language, count === 0 ? undefined : listFor(own));
   return own;
+}
+
+// To the first level of the map, on the levels that the server has without a plan of a test.
+async function openFirstLevel(scene: Scene, pathway: Pathway): Promise<void> {
+  await arrive(scene, "map", { pathway });
+  await levels(scene.page).first().click();
+  await expect(board(scene.page, scene.language)).toBeVisible();
+}
+
+// What the editor does with a tap, for one pathway.
+function editorActions(pathway: Pathway): readonly Action[] {
+  const move = ({ page, language }: Scene) => paletteBlock(page, "move", language);
+  const editorControl = (
+    { page, language }: Scene,
+    name: Exclude<keyof typeof translations.editorPictures, "place">,
+  ) =>
+    page.getByRole("button", {
+      name: translations.editorPictures[name][language],
+      exact: true,
+    });
+  // The program with its chosen block and its place, after a tap whose control keeps the focus.
+  const reads = (scene: Scene, target: Locator, written: string) => ({
+    target,
+    check: async () => {
+      await expect.poll(() => programOnPage(scene.page)).toBe(written);
+      await expect(target).toBeFocused();
+    },
+  });
+  const [moveName, leftName] = blockNames("id", ["move", "turn_left"]) as [string, string];
+  const [two, three] = [twice("id"), `${translations.blockNames.repeat.id} 3`];
+  // Whether the place stands before or behind the one block of the program.
+  const entries = ({ page }: Scene) =>
+    page.locator("main ol:not([translate]) > li > button, main ol:not([translate]) > li > img");
+  const tags = (scene: Scene) => entries(scene).evaluateAll((all) => all.map((one) => one.tagName));
+  const withOneBlock = async (scene: Scene) => {
+    await openFirstLevel(scene, pathway);
+    await addBlocks(scene, "move");
+    await expect(programBlocks(scene.page)).toHaveCount(1);
+  };
+  return [
+    {
+      name: `add a block, ${pathway}`,
+      async set(scene) {
+        await openFirstLevel(scene, pathway);
+        return one(move(scene), async () => {
+          await expect(programBlocks(scene.page)).toHaveCount(1);
+          await expect(move(scene)).toBeFocused();
+        });
+      },
+    },
+    {
+      name: `choose a block, ${pathway}`,
+      async set(scene) {
+        await withOneBlock(scene);
+        const block = programBlocks(scene.page).first();
+        return one(block, () => expect(block).toHaveAttribute("aria-pressed", "true"));
+      },
+    },
+    {
+      name: `move the place back and on, ${pathway}`,
+      async set(scene) {
+        await withOneBlock(scene);
+        const shows = (order: readonly string[]) => () =>
+          expect.poll(() => tags(scene)).toEqual(order);
+        return [
+          { target: editorControl(scene, "placeBack"), check: shows(["IMG", "BUTTON"]) },
+          { target: editorControl(scene, "placeOn"), check: shows(["BUTTON", "IMG"]) },
+        ];
+      },
+    },
+    {
+      name: `remove a block, ${pathway}`,
+      async set(scene) {
+        await withOneBlock(scene);
+        await programBlocks(scene.page).first().click();
+        return one(editorControl(scene, "remove"), async () => {
+          await expect(programBlocks(scene.page)).toHaveCount(0);
+          await expect(move(scene)).toBeFocused();
+        });
+      },
+    },
+    {
+      name: `move a block later and earlier, ${pathway}`,
+      async set(scene) {
+        await openLevelAt(scene, pathway, 9);
+        await addBlocks(scene, "move", "turn_left");
+        await programBlocks(scene.page).first().click();
+        return [
+          reads(scene, editorControl(scene, "moveLater"), `${leftName} ${moveName}* |`),
+          reads(scene, editorControl(scene, "moveEarlier"), `${moveName}* | ${leftName}`),
+        ];
+      },
+    },
+    {
+      name: `move a block into a repeat and out of it, ${pathway}`,
+      async set(scene) {
+        await openLevelAt(scene, pathway, 9);
+        await addBlocks(scene, "repeat");
+        await editorControl(scene, "placeOn").click();
+        await addBlocks(scene, "move");
+        await programBlocks(scene.page).nth(1).click();
+        return [
+          reads(scene, editorControl(scene, "moveIn"), `${two}[${moveName}* |]`),
+          reads(scene, editorControl(scene, "moveOut"), `${two}[] ${moveName}* |`),
+        ];
+      },
+    },
+    {
+      name: `count a repeat more and fewer, ${pathway}`,
+      async set(scene) {
+        await openLevelAt(scene, pathway, 9);
+        await addBlocks(scene, "repeat");
+        await programBlocks(scene.page).first().click();
+        return [
+          reads(scene, editorControl(scene, "more"), `${three}*[] |`),
+          reads(scene, editorControl(scene, "fewer"), `${two}*[] |`),
+        ];
+      },
+    },
+  ];
 }
 
 const startActions: readonly Action[] = [
@@ -1637,6 +2009,7 @@ const actions: Readonly<Record<ScreenName, readonly Action[]>> = {
   ],
   level: [
     leads("back", "level", the("back"), "map"),
+    ...pathways.flatMap(editorActions),
     {
       name: "try again, after a reading of the level that failed (replaced answer)",
       async set(scene) {
@@ -1824,6 +2197,9 @@ const actionPlan: TreePlan = {
   explorer: numberedLevels("explorer", 3),
   builder: numberedLevels("builder", 1),
 };
+// The screens whose actions need other levels than those of the server without a plan. The level
+// screen needs "repeat" for some of them.
+const actionPlans: Partial<Record<ScreenName, TreePlan>> = { map: actionPlan, level: levelPlan };
 
 for (const { way, how } of ways) {
   test.describe(() => {
@@ -1831,7 +2207,7 @@ for (const { way, how } of ways) {
 
     for (const screen of screenNames) {
       test.describe(() => {
-        test.use({ plan: screen === "map" ? actionPlan : undefined });
+        test.use({ plan: actionPlans[screen] });
 
         test(`every screen: ${screen}: each of its actions works by ${how}`, async ({
           context,
@@ -2581,6 +2957,54 @@ async function withoutColour(page: Page): Promise<void> {
   const session = await page.context().newCDPSession(page);
   await session.send("Emulation.setEmulatedVisionDeficiency", { type: "achromatopsia" });
 }
+
+test.describe(() => {
+  test.use({ plan: levelPlan });
+
+  test("every screen: the chosen block of a program and a control of the editor that rests differ from the others in what they draw and in pictures without colour", async ({
+    context,
+    server,
+    recorder,
+  }) => {
+    const language = "id";
+    await onNewPage(context, recorder, async (page) => {
+      await page.setViewportSize(laptop);
+      await withoutColour(page);
+      const scene: Scene = { page, server, recorder, language };
+      await openLevelAt(scene, "explorer", 9);
+      await addBlocks(scene, "move", "move");
+      const controlOf = (name: "moveEarlier" | "moveLater" | "fewer" | "more") =>
+        page.getByRole("button", {
+          name: translations.editorPictures[name][language],
+          exact: true,
+        });
+      // Without the line of the keyboard and away from the pointer.
+      const still = async (part: Locator, name: string) => {
+        await part.blur();
+        await page.mouse.move(0, 0);
+        return seen(name, part);
+      };
+
+      const [first, second] = [programBlocks(page).first(), programBlocks(page).nth(1)];
+      const before = await still(first, "not chosen");
+      await first.click();
+      await expect(first).toHaveAttribute("aria-pressed", "true");
+      await differ("blocks", [before, await still(first, "chosen")]);
+
+      // At the first place "earlier" rests, and behind it no longer.
+      const resting = await still(controlOf("moveEarlier"), "resting");
+      await second.click();
+      await differ("earlier", [resting, await still(controlOf("moveEarlier"), "not resting")]);
+
+      // At a count of 2 "fewer" rests, and at 3 no longer.
+      await addBlocks(scene, "repeat");
+      await programBlocks(page).nth(2).click();
+      const atTwo = await still(controlOf("fewer"), "resting");
+      await controlOf("more").click();
+      await differ("fewer", [atTwo, await still(controlOf("fewer"), "not resting")]);
+    });
+  });
+});
 
 test.describe(() => {
   test.use({ plan: mapPlan });
