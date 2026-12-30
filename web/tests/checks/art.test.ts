@@ -18,7 +18,9 @@ import type { RemovingResult } from "../../src/app/removing.ts";
 import {
   avatarPicture,
   avatarPictures,
+  characterPictures,
   cueOf,
+  groundPictures,
   levelRefusalPictures,
   levelRefusalSigns,
   neutralPicture,
@@ -67,6 +69,14 @@ const wanted: [path: string, address: string][] = [
     ([name, address]): [string, string] => [`pictures/${fileName(name)}.svg`, address],
   ),
   ...dottedCues.map((mark): [string, string] => [`cues/${mark}.svg`, cueOf(mark).picture]),
+  ...Object.entries(groundPictures).map(([ground, address]): [string, string] => [
+    `board/${ground}.svg`,
+    address,
+  ]),
+  ...Object.entries(characterPictures).map(([direction, address]): [string, string] => [
+    `board/character-${direction}.svg`,
+    address,
+  ]),
   ["neutral.svg", neutralPicture],
 ];
 
@@ -90,9 +100,10 @@ test("art: every picture of the index has its file, and there is none too many",
   assert.equal(count("avatars/"), 16);
   assert.equal(count("pathways/"), 2);
   assert.equal(count("cues/"), 6);
+  assert.equal(count("board/"), 8);
   const size = [...files.values()].reduce((sum, text) => sum + Buffer.byteLength(text), 0);
   t.diagnostic(
-    `pictures: ${files.size}; avatars 16, pathways 2, dotted cues 6, neutral 1, others ${count("pictures/")}; ${size} bytes`,
+    `pictures: ${files.size}; avatars 16, pathways 2, dotted cues 6, neutral 1, board 8, others ${count("pictures/")}; ${size} bytes`,
   );
 });
 
@@ -443,6 +454,17 @@ test("art: a name that is too long, technical or gives a reason is found", () =>
   assert.deepEqual(checkName(`A ${"very ".repeat(8)}long name`), ["too long"]);
 });
 
+// The drawings of the board have no names of their own. Its one name must not sound like
+// one of the pictures (GR-B4).
+test("art: the board has a short name of its own in both languages", () => {
+  for (const language of languages) {
+    const name = translations.board.name[language];
+    assert.deepEqual(checkName(name), [], name);
+    const others = Object.values(pictureNames).map((text) => text[language]);
+    assert.ok(!others.includes(name), name);
+  }
+});
+
 // What each picture is for. A new screen, state, reason or notice without a picture is a
 // type error here. The keys of the inner tables are words for a reader only.
 type Shown = PictureName | LevelRefusalPictureName | "neutral" | Pathway;
@@ -521,7 +543,12 @@ const onScreens: Readonly<Record<ScreenName, Uses<string>>> = {
     back: ["back"],
     start: ["home"],
   },
-  level: { "not there yet": ["neutral"], back: ["back"] },
+  level: {
+    "a running reading": ["waiting"],
+    "a level that could not be read": ["generalError", "tryAgain"],
+    "a level that is gone": ["levelGone"],
+    back: ["back"],
+  },
   settings: {
     language: ["languages"],
     "a language that is not saved": ["notSaved", "tryAgain"],

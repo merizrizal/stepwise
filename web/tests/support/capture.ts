@@ -136,10 +136,12 @@ const calls = [
   ["DELETE", /^\/api\/v1\/players\/me$/, "deletion"],
   ["POST", /^\/api\/v1\/players\/me\/recovery-code$/, "new code"],
   ["GET", /^\/api\/v1\/pathways\/(explorer|builder)\/levels$/, "levels"],
+  // One level, by an ID of the form that the import allows.
+  ["GET", /^\/api\/v1\/levels\/[a-z0-9]+(-[a-z0-9]+)*$/, "level"],
 ] as const;
 type Call = (typeof calls)[number][2] | "another call";
 // Those that carry the ID of a player, the reading of a card apart.
-const openCalls: readonly Call[] = ["language save", "deletion", "new code", "levels"];
+const openCalls: readonly Call[] = ["language save", "deletion", "new code", "levels", "level"];
 const apiCalls: readonly Call[] = ["creation", "recovery", "reading", "health", ...openCalls];
 
 interface Sent {

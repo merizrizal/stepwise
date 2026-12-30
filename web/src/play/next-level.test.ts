@@ -541,7 +541,12 @@ const goal: JudgedRun = {
 async function besideSession() {
   const { clock, browser } = replacedBrowser();
   const fake = new FakeClient();
-  const app = appState(browser as unknown as PageWindow, fake.client);
+  // The app state reads levels too. Its readings go to a client that nobody answers, so that the
+  // calls of the reading below are told from them.
+  const app = appState(browser as unknown as PageWindow, {
+    ...fake.client,
+    readLevel: new FakeClient().client.readLevel,
+  });
   app.listen((change) => change());
   const kept = keptPrograms(app.screens);
   const { markUnknown } = app.cards;

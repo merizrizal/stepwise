@@ -86,6 +86,14 @@ export const listedPictures: readonly Subject[] = [
   ...drawings.map((name) => ({ subject: `src/art/${name}.svg` })),
   { subject: "src/art/pictures/level-changed.svg", waitsFor: "the owner's approval" },
   { subject: "src/art/pictures/level-gone.svg", waitsFor: "the owner's approval" },
+  { subject: "src/art/board/cell.svg", waitsFor: "the owner's approval" },
+  { subject: "src/art/board/character-east.svg", waitsFor: "the owner's approval" },
+  { subject: "src/art/board/character-north.svg", waitsFor: "the owner's approval" },
+  { subject: "src/art/board/character-south.svg", waitsFor: "the owner's approval" },
+  { subject: "src/art/board/character-west.svg", waitsFor: "the owner's approval" },
+  { subject: "src/art/board/goal.svg", waitsFor: "the owner's approval" },
+  { subject: "src/art/board/start.svg", waitsFor: "the owner's approval" },
+  { subject: "src/art/board/wall.svg", waitsFor: "the owner's approval" },
 ];
 
 // A group stands for all of its texts.
@@ -102,6 +110,7 @@ export const listedWords: readonly Subject[] = [
     waitsFor: "the owner's approval and check of the Indonesian words",
   },
   { subject: "previewWords", waitsFor: "the owner's approval" },
+  { subject: "board", waitsFor: "the owner's approval and check of the Indonesian words" },
   { subject: "cards" },
   { subject: "deletion" },
   { subject: "explanations" },

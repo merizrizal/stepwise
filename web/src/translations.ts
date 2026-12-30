@@ -83,6 +83,7 @@ type Translations = {
   levelRefusals: Record<LevelRefusalText, Text>;
   levelRefusalPictures: Record<LevelRefusalPictureName, Text>;
   previewWords: Record<BlockType, Text>;
+  board: Record<"name", Text>;
   cards: Record<CardText, Text>;
   deletion: Record<DeletionText, Text>;
   explanations: Record<ExplanationText, Text>;
@@ -201,6 +202,12 @@ export const translations: Translations = {
     turn_left: { id: "turn_left", en: "turn_left" },
     turn_right: { id: "turn_right", en: "turn_right" },
     repeat: { id: "repeat", en: "repeat" },
+  },
+  // What a screen reader says for the board of a level, one name for all of it. It does not
+  // tell where the character stands or which way it goes (GR-B4). A group of its own, so
+  // that no approved group waits again.
+  board: {
+    name: { id: "Papan permainan", en: "Game board" },
   },
   // On the card of a player, and in the question before a card is taken away. They speak
   // of the card, because that is all that goes, and none of them sounds like a lock

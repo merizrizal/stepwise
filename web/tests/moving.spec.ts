@@ -35,6 +35,7 @@ import { type Recorder, record } from "./support/test.ts";
 import { afterWrites, storedIds } from "./support/two-pages.ts";
 import {
   ages,
+  board,
   breakPathwayChoice,
   card,
   cards,
@@ -401,6 +402,7 @@ test("moving: over a whole session through every screen the address and the leng
   await see("map");
   await page.locator("ol").getByRole("button").first().click();
   await see("level");
+  await expect(board(page)).toBeVisible();
   await tap("back");
   await tap("settings");
   await see("settings");

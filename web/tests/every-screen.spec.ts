@@ -35,8 +35,10 @@ import {
   importLevels,
   listLevels,
   numberedLevels,
+  solveBefore,
   solveLevel,
   type TreePlan,
+  testLevels,
   writeTree,
 } from "./support/levels.ts";
 import { listOf, type MadeProfile, makeProfiles, storedList } from "./support/profiles.ts";
@@ -45,6 +47,8 @@ import { refuseLists } from "./support/storage.ts";
 import type { Recorder } from "./support/test.ts";
 import { lockState } from "./support/two-pages.ts";
 import {
+  anyLevel,
+  board,
   card,
   cards,
   choice,
@@ -257,6 +261,11 @@ const pathwayNames = (language: Language) =>
     ({ name }) => name,
   );
 
+// What a state of the play screen has beside the way back.
+interface LevelState extends Partial<Omit<Shown, "moved">> {
+  readonly boards?: number;
+}
+
 interface State {
   readonly name: string;
   // Brings the page into the state and says what stands on it.
@@ -268,6 +277,20 @@ const fifteen = {
   builder: numberedLevels("builder", 1),
 };
 const mapPlan: TreePlan = { builder: numberedLevels("builder", 1) };
+// A level with walls at the first place of the youngest pathway and one behind it, and an 8 by 8
+// level at the ninth place of the older one, from which the import allows nesting.
+const levelPlan = {
+  explorer: [testLevels.wallsAndTurns, testLevels.fewBlocks],
+  builder: [...numberedLevels("builder", 8), testLevels.builderNested],
+} satisfies TreePlan;
+// The same with the first level of the youngest pathway retired.
+const withoutFirst: TreePlan = {
+  ...levelPlan,
+  explorer: [testLevels.fewBlocks],
+  retired: { explorer: [testLevels.wallsAndTurns] },
+};
+// The one level of the youngest pathway that the server has without a plan of a test.
+const firstLevel = "/api/v1/levels/explorer-straight-run";
 
 // The map as the server lists it now.
 async function mapControls(
@@ -293,6 +316,20 @@ async function fillMap({ server }: Scene, profile: MadeProfile): Promise<void> {
 }
 
 const levels = (page: Page) => page.locator("ol").getByRole("button");
+
+// What stands on the play screen. The number is a numeral and so none of the texts that are read,
+// and the board is one picture whose drawings have no names: each state asks for both.
+async function levelShows(
+  { page, language }: Scene,
+  profile: MadeProfile | undefined,
+  number: number,
+  { boards = 0, controls = back(language), texts = [], pictures = [] }: LevelState = {},
+): Promise<Shown> {
+  // The board first, so that with one the number is asked for after the answer of the level.
+  await expect(board(page, language)).toHaveCount(boards);
+  await expect(page.locator("main p[translate='no']")).toHaveText(String(number));
+  return withFrame(profile, 1, language, { controls, texts, pictures });
+}
 
 function settingsShows(language: Language, more: readonly string[] = []): string[] {
   return [
@@ -815,13 +852,61 @@ const states: Readonly<Record<ScreenName, readonly State[]>> = {
   ],
   level: [
     {
-      name: "the placeholder of a level",
+      name: "a level that is still read",
       async set(scene) {
-        const { language } = scene;
-        const parts = await arrive(scene, "level");
-        return withFrame(parts.made[0], 1, language, {
-          controls: back(language),
-          texts: ["1"],
+        const { page, language } = scene;
+        const parts = await arrive(scene, "map");
+        await holdAnswers(page, anyLevel, "GET");
+        await levels(page).first().click();
+        return levelShows(scene, parts.made[0], 1, { pictures: [sign("waiting", language)] });
+      },
+    },
+    {
+      name: "a 5 by 5 level with walls",
+      async set(scene) {
+        const parts = await arrive(scene, "map");
+        await levels(scene.page).first().click();
+        return levelShows(scene, parts.made[0], 1, { boards: 1 });
+      },
+    },
+    {
+      name: "an 8 by 8 level of the older pathway",
+      async set(scene) {
+        const { page, server } = scene;
+        const parts = await arrive(scene, "map", {
+          pathway: "builder",
+          before: ({ made: own }) =>
+            solveBefore(server, (own[0] as MadeProfile).id(), levelPlan, "builder", 9),
+        });
+        await levels(page).nth(8).click();
+        return levelShows(scene, parts.made[0], 9, { boards: 1 });
+      },
+    },
+    {
+      name: "a level that could not be read (replaced answer)",
+      async set(scene) {
+        const { page, language } = scene;
+        const parts = await arrive(scene, "map", {
+          before: async () => {
+            await page.route(`**${anyLevel}`, (route) => route.fulfill({ status: 500 }));
+          },
+        });
+        await levels(page).first().click();
+        return levelShows(scene, parts.made[0], 1, {
+          controls: [...back(language), sign("tryAgain", language)],
+          texts: [translations.errors.general[language]],
+        });
+      },
+    },
+    {
+      name: "a level that is gone",
+      async set(scene) {
+        const { page, server, language } = scene;
+        const parts = await arrive(scene, "map");
+        await importLevels(server, withoutFirst);
+        await levels(page).first().click();
+        return levelShows(scene, parts.made[0], 1, {
+          texts: [translations.levelRefusals.levelGone[language]],
         });
       },
     },
@@ -1129,9 +1214,12 @@ async function faultsOfKeyboard(page: Page): Promise<string[]> {
 const isFocusInScreen = (page: Page) =>
   page.evaluate(() => document.querySelector("main")?.contains(document.activeElement) === true);
 
+// The screens whose states need other levels than those of the server without a plan.
+const statePlans: Partial<Record<ScreenName, TreePlan>> = { map: mapPlan, level: levelPlan };
+
 for (const screen of screenNames) {
   test.describe(() => {
-    test.use({ plan: screen === "map" ? mapPlan : undefined });
+    test.use({ plan: statePlans[screen] });
 
     for (const language of languages) {
       test(`every screen: ${screen}, in ${language}: in every state and at three sizes each control reacts on 48 by 48, with the name and the picture of the file, nothing is wider than the window, each message has a picture, and the keyboard shows where it is`, async ({
@@ -1507,6 +1595,7 @@ const actions: Readonly<Record<ScreenName, readonly Action[]>> = {
               }),
           });
           return one(levels(scene.page).nth(at), async () => {
+            await expect(board(scene.page, scene.language)).toBeVisible();
             await expect(
               scene.page.locator("main p", { hasText: new RegExp(`^${at + 1}$`) }),
             ).toBeVisible();
@@ -1546,7 +1635,29 @@ const actions: Readonly<Record<ScreenName, readonly Action[]>> = {
       },
     },
   ],
-  level: [leads("back", "level", the("back"), "map")],
+  level: [
+    leads("back", "level", the("back"), "map"),
+    {
+      name: "try again, after a reading of the level that failed (replaced answer)",
+      async set(scene) {
+        const { page, language } = scene;
+        let readings = 0;
+        await arrive(scene, "map", {
+          before: async () => {
+            await page.route(`**${anyLevel}`, async (route) => {
+              readings += 1;
+              await (readings === 1 ? route.fulfill({ status: 500 }) : route.fallback());
+            });
+          },
+        });
+        await levels(page).first().click();
+        return one(control(page, "tryAgain", language), async () => {
+          await expect(board(page, language)).toBeVisible();
+          await expect(page.getByRole("main")).toBeFocused();
+        });
+      },
+    },
+  ],
   settings: [
     leads("back", "settings", the("back"), "map"),
     leads("home", "settings", the("home"), "start"),
@@ -1976,6 +2087,39 @@ const waits: readonly Wait[] = [
         async () => {
           await expect(levels(page)).toHaveCount(1);
         },
+      );
+    },
+  },
+  {
+    name: "the reading of the level, on opening it",
+    resting: 0,
+    async begin(scene) {
+      const { page, language } = scene;
+      await arrive(scene, "map");
+      return heldCall(scene, ["GET", firstLevel], levels(page).first(), false, () =>
+        expect(board(page, language)).toBeVisible(),
+      );
+    },
+  },
+  {
+    name: "another reading of the level, after one that failed (replaced answer)",
+    resting: 0,
+    async begin(scene) {
+      const { page, language } = scene;
+      let readings = 0;
+      await arrive(scene, "map", {
+        before: async () => {
+          await page.route(`**${anyLevel}`, async (route) => {
+            readings += 1;
+            await (readings === 1 ? route.fulfill({ status: 500 }) : route.fallback());
+          });
+        },
+      });
+      await levels(page).first().click();
+      const again = control(page, "tryAgain", language);
+      await expect(again).toBeVisible();
+      return heldCall(scene, ["GET", firstLevel], again, false, () =>
+        expect(board(page, language)).toBeVisible(),
       );
     },
   },

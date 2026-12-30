@@ -58,14 +58,14 @@ const noWords = `
   -webkit-text-fill-color: transparent !important;
   text-shadow: none !important;
 }
-/* The characters of a code, on the keys and on the screen that shows one. */
+/* The characters of a code, on the keys and on the screen that shows one, and the number of
+   the level on its own screen. */
 [translate="no"],
 [translate="no"] *,
 /* The numeral of a cue. */
 [aria-hidden="true"],
-/* The number of a level on the map, and on the screen of a level. */
+/* The number of a level on the map. */
 main ol button > span > img + span,
-main:has(> div > span) > div > img + p,
 /* The ages on the two pathways. */
 button[aria-pressed] > span > img + span + span {
   -webkit-text-fill-color: currentcolor !important;

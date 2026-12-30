@@ -8,6 +8,8 @@ import type { ApiClient } from "../api/client.ts";
 import type { ListedLevel } from "../api/outcome.ts";
 import { type Sign, signs } from "../art/index.ts";
 import type { Pathway } from "../keys.ts";
+import { keptPrograms } from "../play/kept-programs.ts";
+import { type LevelReading, levelReading } from "../play/level-reading.ts";
 import {
   type GuardedList,
   type GuardedStorage,
@@ -132,14 +134,16 @@ export interface AppState {
   readonly place: OpenPlace;
   // The levels of the map that is shown.
   readonly map: MapReading;
+  // The level of the play screen that is shown.
+  readonly level: LevelReading;
   // Whether an action runs that concerns the screen that is shown, a wait for a lock
   // included (WR-C6, WR-C8).
   readonly waiting: Changing & { isShown(): boolean };
   // After a fault while a screen was drawn.
   showFault(): void;
-  // Begins to follow the browser: the language of the page, the readings of the cards and
-  // of the map, leaving the page and coming back. The given function must have drawn the
-  // change when it ends, because a page that is left may be kept as it looks (WR-W6). The
+  // Begins to follow the browser: the language of the page, the readings of the cards, of the
+  // map and of the level, leaving the page and coming back. The given function must have drawn
+  // the change when it ends, because a page that is left may be kept as it looks (WR-W6). The
   // result ends it. Listening twice changes nothing.
   listen(drawNow: (change: () => void) => void): () => void;
 }
@@ -203,11 +207,15 @@ export function appState(browser: PageWindow, client: ApiClient): AppState {
 
   const place = openPlace(screens);
   const map = mapReading({ client, screens, place, cards });
+  // The unfinished programs of the open player, which a reading of their level compares with it.
+  const kept = keptPrograms(screens);
+  const level = levelReading({ client, screens, place, kept, markUnknown: cards.markUnknown });
 
-  // Both read once for each visit of their screen, however often they are asked.
+  // Each reads once for each visit of its screen, however often it is asked.
   function readShown(): void {
     cards.readCards();
     map.readMap();
+    level.readLevel();
   }
 
   function followLanguage(): void {
@@ -233,7 +241,7 @@ export function appState(browser: PageWindow, client: ApiClient): AppState {
     ...{ codes, input, adding, removing },
     shownList: shownList(list, [guarded, cards, actions, screens]),
     messages: messages(screens),
-    ...{ place, map },
+    ...{ place, map, level },
     waiting: {
       isShown() {
         const { screen, profile } = screens.shown();

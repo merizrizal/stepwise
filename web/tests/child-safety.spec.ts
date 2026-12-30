@@ -31,6 +31,7 @@ import type { MadeProfile } from "./support/profiles.ts";
 import { test as base, expect, type StepwiseServer, startServer } from "./support/server.ts";
 import { test as pageTest, type Recorder, record } from "./support/test.ts";
 import {
+  board,
   choice,
   control,
   marksIn,
@@ -144,8 +145,8 @@ async function liveThrough(
   await levels.nth(2).waitFor();
   await taken("map", "levels");
   await levels.nth(0).click();
-  await marksIn("id").level(page).waitFor();
-  await taken("level", "the placeholder");
+  await board(page).waitFor();
+  await taken("level", "the board");
   await control(page, "back").click();
   await levels.nth(2).click();
   await text(page, translations.map.locked.id).waitFor();
@@ -701,6 +702,7 @@ async function useInTheirPlaces(
   await context.route("**/api/v1/pathways/explorer/levels", (route) =>
     route.fulfill({ json: { pathway: "explorer", levels: [] } }),
   );
+  await context.route("**/api/v1/levels/made-up-1", (route) => route.fulfill({ json: {} }));
   await page.goto(origin);
   capture.player(context, open);
   await page.evaluate(
@@ -720,6 +722,7 @@ async function useInTheirPlaces(
         await fetch("/api/v1/players/me/recovery-code", { method: "POST", headers: bearer })
       ).text();
       await (await fetch("/api/v1/pathways/explorer/levels", { headers: bearer })).text();
+      await (await fetch("/api/v1/levels/made-up-1", { headers: bearer })).text();
       window.localStorage.setItem("stepwise.profiles", JSON.stringify({ profiles: [{ id }] }));
       const places = [...code].map((character) => `<li>${character}</li>`).join("");
       (document.querySelector("main") as HTMLElement).innerHTML =
@@ -757,10 +760,44 @@ pageTest(
     expect(notTheirs.findings).toEqual(
       expect.arrayContaining([
         "a recovery code, screen code (shown): the places of a code",
+        "an ID, level: header authorization",
         "an ID, levels: header authorization",
         "an ID, new code: header authorization",
         "an ID, reading: header authorization",
       ]),
     );
+  },
+);
+
+pageTest(
+  "child safety: the search takes the reading of one level for a call of the open player, finds a forbidden member in its answer, and takes a run and every other address of a level for another call",
+  async ({ browser, origin }) => {
+    const searched = await searchMadeUp(browser, origin, async (page, capture, context) => {
+      await context.route("**/api/v1/levels/made-up-1", (route) =>
+        route.fulfill({ json: { schema_version: 1, id: "made-up-1", solution: { blocks: [] } } }),
+      );
+      await context.route(/\/api\/v1\/(runs|levels|levels\/made-up-1\/more)$/, (route) =>
+        route.fulfill({ json: {} }),
+      );
+      await page.goto(origin);
+      capture.player(context, madeId);
+      await page.evaluate(async (id) => {
+        const bearer = { Authorization: `Bearer ${id}` };
+        await (await fetch("/api/v1/levels/made-up-1", { headers: bearer })).text();
+        await (await fetch("/api/v1/runs", { method: "POST", headers: bearer, body: "{}" })).text();
+        await (await fetch("/api/v1/levels")).text();
+        await (await fetch("/api/v1/levels/made-up-1/more")).text();
+      }, madeId());
+      await capture.snapshot(page, "made-up", "a level and a run");
+    });
+    expect(searched.findings).toEqual([
+      "a body that the call may not have, another call",
+      "an ID, another call: header authorization",
+      "another call, changing",
+      "another call, reading",
+      "the word solution, level: answer",
+    ]);
+    // The reading of the level itself is a known call, which may carry the ID.
+    expect(searched.isFound("id", madeId, "header")).toBe(true);
   },
 );

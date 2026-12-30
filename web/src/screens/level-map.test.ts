@@ -42,6 +42,9 @@ function openMap(pathway: Pathway = "builder") {
     visit: app.screens.shown() as MapVisit,
     lists: () => fake.names().filter((name) => name === "readLevels").length,
     others: () => fake.names().filter((name) => !["readLevels", "readProfile"].includes(name)),
+    // The player and the level ID of each reading of one level.
+    levelReads: () =>
+      fake.calls.filter(({ name }) => name === "readLevel").map(({ given }) => given.slice(0, 2)),
   };
 }
 
@@ -99,14 +102,17 @@ test("level map: a level has the picture of its own state, its own place as the 
 test("level map: a tap on a solved or an open level goes to the play screen with its ID, version, place and pathway", () => {
   for (const state of ["solved", "current"] as const) {
     for (const pathway of ["explorer", "builder"] as const) {
-      const { app, visit, lists, others } = openMap(pathway);
+      const { app, visit, lists, others, levelReads } = openMap(pathway);
       tapLevel(app, visit, level(state, { star: true, bestBlocks: 5 }));
       assert.equal(app.screens.shown().screen, "level");
       assert.equal(app.screens.shown().profile, a);
       assert.deepEqual(app.place.level(), { id: "some-level", version: 3, position: 7, pathway });
       assert.equal(app.messages.shown(), undefined);
       assert.equal(lists(), 1);
-      assert.deepEqual(others(), []);
+      // The play screen reads that level, once and for the open player, and nothing else is sent.
+      assert.deepEqual(others(), ["readLevel"]);
+      assert.deepEqual(levelReads(), [[a, "some-level"]]);
+      assert.equal(levelReads()[0]?.[0], a);
     }
   }
 });

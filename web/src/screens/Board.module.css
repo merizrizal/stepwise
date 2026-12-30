@@ -1,0 +1,35 @@
+/* A square whose side follows from the window, so that 5 by 5 to 8 by 8 cells fit the three sizes
+   without scrolling (WR-A6), with room for the frame and the number above it and for controls
+   below it. */
+.board {
+  display: flex;
+  flex-direction: column;
+  width: min(512px, 100%, max(280px, calc(100vh - 260px)));
+  padding: 2px;
+  border: var(--line) solid var(--ink);
+  border-radius: 8px;
+  background: var(--surface);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+}
+
+/* As high as wide, however many stand in a row. The drawings of one cell lie on one another. */
+.cell {
+  position: relative;
+  flex: 1;
+  aspect-ratio: 1;
+}
+
+.drawing {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}

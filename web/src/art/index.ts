@@ -7,6 +7,7 @@
 //
 // The names of the pictures, in both languages, are in translations.ts.
 
+import type { Direction } from "../api/play-answers.ts";
 import type { AvatarKey, Pathway } from "../keys.ts";
 import {
   type LevelRefusalPictureName,
@@ -88,6 +89,24 @@ export const pictures: Readonly<Record<PictureName, string>> = {
 export const levelRefusalPictures: Readonly<Record<LevelRefusalPictureName, string>> = {
   levelGone: new URL("./pictures/level-gone.svg", import.meta.url).href,
   levelChanged: new URL("./pictures/level-changed.svg", import.meta.url).href,
+};
+
+// The drawings of the board. One of these fills each cell, and the character is drawn above
+// it, also above the start and the goal. None has a name of its own, because the board has
+// one name for all of it (GR-B4).
+export const groundPictures: Readonly<Record<"cell" | "wall" | "start" | "goal", string>> = {
+  cell: new URL("./board/cell.svg", import.meta.url).href,
+  wall: new URL("./board/wall.svg", import.meta.url).href,
+  start: new URL("./board/start.svg", import.meta.url).href,
+  goal: new URL("./board/goal.svg", import.meta.url).href,
+};
+
+// Where the character looks is told by its shape, so that it is also seen in grey (GR-B2).
+export const characterPictures: Readonly<Record<Direction, string>> = {
+  north: new URL("./board/character-north.svg", import.meta.url).href,
+  east: new URL("./board/character-east.svg", import.meta.url).href,
+  south: new URL("./board/character-south.svg", import.meta.url).href,
+  west: new URL("./board/character-west.svg", import.meta.url).href,
 };
 
 // For a profile that cannot be read now, and for an avatar key that this version does not

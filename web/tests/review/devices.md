@@ -115,7 +115,7 @@ English names are given here; use the pictures.
 | Do                                                                        | You should see                                                                             |
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | Tap "6–9" (the player of step 2), then a locked level.                    | A message with a lock picture: the level is still locked. Nothing opens.                   |
-| Tap level 1.                                                              | A screen with a picture and the number 1, and a back arrow. (The game itself comes later.) |
+| Tap level 1.                                                              | A screen with the number 1 and its board, and a back arrow. (The game itself comes later.) |
 | Tap the back arrow.                                                       | The map again.                                                                             |
 | Tap the back arrow, then "9–12".                                          | The map of the older group, with its own progress.                                         |
 | Tap the house, then the third card (the player of the code), then "9–12". | Level 1 is solved and has a star, level 2 is open.                                         |

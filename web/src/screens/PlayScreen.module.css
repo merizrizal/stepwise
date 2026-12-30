@@ -1,0 +1,32 @@
+/* The number stands above the board, or above what stands in its place. */
+.play {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+
+.number {
+  margin: 0 0 var(--gap);
+  font-size: 48px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+/* A live region: it is there also while it holds nothing, and then it takes no room. */
+.news {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap);
+}
+
+/* Twice as large, with the room for that. */
+.waiting {
+  margin: calc(var(--picture) / 2);
+  transform: scale(2);
+}
+
+.again {
+  margin-top: var(--gap);
+}

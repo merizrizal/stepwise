@@ -36,6 +36,7 @@ const players = "/api/v1/players";
 const me = `${players}/me`;
 const listAddress = "**/api/v1/pathways/*/levels";
 const listPath = (pathway: Pathway) => `/api/v1/pathways/${pathway}/levels`;
+const levelPath = (id: string) => `/api/v1/levels/${id}`;
 const { pictures: names, pathways: words } = translations;
 const ages = { explorer: "6–9", builder: "9–12" } as const;
 
@@ -65,6 +66,9 @@ const levels = (page: Page) => page.locator("ol").getByRole("button");
 const message = (page: Page) => page.getByRole("status").nth(1);
 const waiting = (page: Page, language: Language = "id") =>
   page.getByRole("img", { name: names.waiting[language], exact: true });
+// The board of the play screen, which a level that was opened and read shows.
+const board = (page: Page, language: Language = "id") =>
+  page.getByRole("img", { name: translations.board.name[language], exact: true });
 
 interface ShownLevel {
   readonly name: string | null | undefined;
@@ -143,10 +147,19 @@ async function expectFailed(page: Page, language: Language = "id"): Promise<void
 const countLists = ({ requests }: Recorder) =>
   requests.filter(({ url }) => url.includes("/pathways/")).length;
 
+// Each reading of one level, in the order of sending, so that they are counted.
+const levelReads = ({ requests }: Recorder) =>
+  requests
+    .map(({ method, url }) => `${method} ${new URL(url).pathname}`)
+    .filter((one) => one.includes(" /api/v1/levels"));
+const readingsOf = (...ids: string[]) => ids.map((id) => `GET ${levelPath(id)}`);
+
 // What the app has asked the server for, once each. An address that is not known here is not
-// shown, because nobody knows what it holds.
-function asked({ requests }: Recorder): string[] {
+// shown, because nobody knows what it holds. The reading of one level is known only for the
+// levels that the test has opened.
+function asked({ requests }: Recorder, ...opened: string[]): string[] {
   const known = [`GET ${me}`, `POST ${players}`, ...pathways.map((one) => `GET ${listPath(one)}`)];
+  known.push(...readingsOf(...opened));
   const all = requests
     .filter(({ url }) => !/^\/(?:assets\/.*)?$/.test(new URL(url).pathname))
     .map(({ method, url }) => `${method} ${new URL(url).pathname}`);
@@ -303,8 +316,13 @@ test.describe(() => {
     // A solved one opens as well.
     await levels(page).first().click();
     await expect(levels(page)).toHaveCount(0);
+    await expect(board(page)).toBeVisible();
     await expect(page.getByRole("main").getByText("1", { exact: true })).toBeVisible();
-    expect(asked(recorder)).toEqual([`GET ${listPath("explorer")}`, `GET ${me}`]);
+    // The map has read no level by itself, and the one that was opened is read once.
+    expect(levelReads(recorder)).toEqual(readingsOf("one"));
+    expect(asked(recorder, "one")).toEqual(
+      [...readingsOf("one"), `GET ${listPath("explorer")}`, `GET ${me}`].sort(),
+    );
   });
 });
 
@@ -350,6 +368,7 @@ test("map: a star is shown exactly where the server has one, and nothing stands 
 test("map: a replaced list with an unknown state shows that level as locked, and an order, numbers and stars that follow no rule are shown as they came", async ({
   page,
   server,
+  recorder,
 }) => {
   const [player] = (await made(server, "id")) as [StoredEntry];
   const entry = (position: number, state: string, star = false): ListedLevel => ({
@@ -382,8 +401,12 @@ test("map: a replaced list with an unknown state shows that level as locked, and
     await expect(message(page)).toHaveText(translations.map.locked.id);
     await expect(levels(page)).toHaveCount(listed.length);
   }
+  expect(levelReads(recorder)).toEqual([]);
   await levels(page).nth(1).click();
   await expect(page.getByRole("main").getByText("4", { exact: true })).toBeVisible();
+  // The server has no level of that ID, which the screen says of the one level that it has read.
+  await expect(page.getByText(translations.levelRefusals.levelGone.id)).toBeVisible();
+  expect(levelReads(recorder)).toEqual(readingsOf("level-4"));
 });
 
 test("map: progress that was made between two visits is there on every way back, and a delayed reading shows that it waits and no old level", async ({
@@ -408,7 +431,10 @@ test("map: progress that was made between two visits is there on every way back,
   const ways: [string, () => Promise<void>, () => Promise<void>, string[]][] = [
     [
       "a level",
-      () => levels(page).first().click(),
+      async () => {
+        await levels(page).first().click();
+        await expect(board(page)).toBeVisible();
+      },
       back,
       ["solved", "current", "locked", "locked", "locked"],
     ],
@@ -439,8 +465,9 @@ test("map: progress that was made between two visits is there on every way back,
     await comeBack();
     expect(await answer(), name).toEqual(wanted);
   }
-  // One reading for each visit.
+  // One reading for each visit, of the list and of the one level that was opened.
   expect(countLists(recorder)).toBe(1 + ways.length);
+  expect(levelReads(recorder)).toEqual(readingsOf("explorer-1"));
 });
 
 test("map: a list that comes late is never shown on the map of the other pathway or of another player", async ({
@@ -557,7 +584,7 @@ for (const way of ["mouse", "touch", "keyboard"] as const) {
   test.describe(() => {
     test.use({ hasTouch: way === "touch" });
 
-    test(`map: an open and a solved level open a screen with their number, which claims nothing and leads back, and a locked one says that it is locked: by ${way}`, async ({
+    test(`map: an open and a solved level open a screen with their number and board, which reads that level once and leads back, and a locked one says that it is locked and reads none: by ${way}`, async ({
       page,
       server,
       recorder,
@@ -572,7 +599,8 @@ for (const way of ["mouse", "touch", "keyboard"] as const) {
       const listed = await expectMap(page, server, player, "explorer");
       expect(states(listed)).toEqual(["solved star", "current", "locked", "locked", "locked"]);
       let lists = 1;
-      for (const [at, { state, position }] of listed.entries()) {
+      const opened: string[] = [];
+      for (const [at, { id, state, position }] of listed.entries()) {
         await tap(levels(page).nth(at));
         if (state === "locked") {
           await expect(message(page)).toHaveText(translations.map.locked.id);
@@ -580,21 +608,26 @@ for (const way of ["mouse", "touch", "keyboard"] as const) {
           await expectMap(page, server, player, "explorer");
         } else {
           await expect(levels(page)).toHaveCount(0);
+          await expect(board(page)).toBeVisible();
           await expect(page.locator("main p")).toHaveText(String(position));
-          await expect(page.locator("main img[src*='/neutral-']")).toBeVisible();
           await expect(message(page)).toBeEmpty();
           // The way back, and nothing else to tap.
           await expect(page.getByRole("button")).toHaveCount(1);
           await tap(control(page, "back"));
           await expectMap(page, server, player, "explorer");
           lists += 1;
+          opened.push(id);
         }
         expect(countLists(recorder)).toBe(lists);
+        expect(levelReads(recorder)).toEqual(readingsOf(...opened));
       }
       // The answer goes with its screen.
       await tap(control(page, "back"));
       await expect(message(page)).toBeEmpty();
-      expect(asked(recorder)).toEqual([`GET ${listPath("explorer")}`, `GET ${me}`]);
+      expect(opened).toEqual(["explorer-1", "explorer-2"]);
+      expect(asked(recorder, ...opened)).toEqual(
+        [...readingsOf(...opened), `GET ${listPath("explorer")}`, `GET ${me}`].sort(),
+      );
       expect(countRows(server)).toEqual({ players: 1, progress: 1 });
     });
   });
@@ -746,7 +779,10 @@ test("map: the pathway is the one that was tapped, also when the browser could n
     await expectMap(page, server, player, "builder");
   }
   expect(await isStored(page, list)).toBe(true);
-  expect(asked(recorder)).toEqual([`GET ${listPath("builder")}`, `GET ${me}`]);
+  expect(levelReads(recorder)).toEqual(readingsOf("builder-1"));
+  expect(asked(recorder, "builder-1")).toEqual(
+    [...readingsOf("builder-1"), `GET ${listPath("builder")}`, `GET ${me}`].sort(),
+  );
 });
 
 test("map: a return as from the page cache of the browser reads the list again and shows no old one", async ({
@@ -857,6 +893,7 @@ for (const [size, width, height] of [
         await check();
 
         await levels(page).nth(3).click();
+        await expect(board(page, language)).toBeVisible();
         await expect(page.locator("main p")).toHaveText("4");
         await check();
         await page.route(listAddress, () => {}, { times: 1 });
@@ -918,6 +955,7 @@ for (const [size, width, height] of [
       const lists = countLists(recorder);
       await expectApart(await tapTwice(control(page, "tryAgain"), 0.5, 0.5));
       expect(countLists(recorder)).toBe(lists + 1);
+      expect(levelReads(recorder)).toEqual([]);
     });
   });
 }

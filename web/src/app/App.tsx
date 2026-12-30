@@ -9,9 +9,9 @@ import { signs } from "../art/index.ts";
 import { CodeEntryScreen } from "../screens/CodeEntryScreen.tsx";
 import { DeleteScreen } from "../screens/DeleteScreen.tsx";
 import { ExplanationScreen } from "../screens/ExplanationScreen.tsx";
-import { LevelPlaceholderScreen } from "../screens/LevelPlaceholderScreen.tsx";
 import { MapScreen } from "../screens/MapScreen.tsx";
 import { PathwayScreen } from "../screens/PathwayScreen.tsx";
+import { PlayScreen } from "../screens/PlayScreen.tsx";
 import { RemoveCardScreen } from "../screens/RemoveCardScreen.tsx";
 import { SettingsScreen } from "../screens/SettingsScreen.tsx";
 import { CodeScreen, ShowCodeScreen } from "../screens/ShowCodeScreen.tsx";
@@ -41,7 +41,7 @@ const ownContent: ScreenContent = {
   "not-saved": ExplanationScreen,
   pathway: PathwayScreen,
   map: MapScreen,
-  level: LevelPlaceholderScreen,
+  level: PlayScreen,
   settings: SettingsScreen,
   "show-code": ShowCodeScreen,
   code: CodeScreen,

@@ -21,6 +21,8 @@ import { lockState } from "./two-pages.ts";
 export const me = "/api/v1/players/me";
 export const newCode = `${me}/recovery-code`;
 export const levelList = "/api/v1/pathways/explorer/levels";
+// The reading of one level, whatever its ID.
+export const anyLevel = "/api/v1/levels/*";
 export const ages = { explorer: "6–9", builder: "9–12" } as const;
 
 const {
@@ -49,6 +51,9 @@ export const text = (page: Page, words: string) => page.getByText(words, { exact
 // The youngest pathway, which the recipes take, has pictures with names where others have words.
 export const picture = (page: Page, name: PictureName, language: Language = "id") =>
   page.getByRole("img", { name: names[name][language], exact: true });
+// The board of the play screen, which is one picture with one name.
+export const board = (page: Page, language: Language = "id") =>
+  page.getByRole("img", { name: translations.board.name[language], exact: true });
 
 // Where the older pathway has words, and the youngest one pictures with names.
 const shown = (
@@ -277,6 +282,16 @@ export const recipes: Readonly<Record<ScreenName, readonly Recipe[]>> = {
       async reach(parts) {
         await toMap(parts);
         await parts.page.locator("ol").getByRole("button").first().click();
+        // The screen is reached when the level has been read.
+        await expect(board(parts.page, parts.language)).toBeVisible();
+      },
+      call: {
+        what: "the reading of the level",
+        start: ({ page, language }) =>
+          waitForAnswer(page, ["GET", anyLevel], async () => {
+            await control(page, "back", language).click();
+            await page.locator("ol").getByRole("button").first().click();
+          }),
       },
     },
   ],
