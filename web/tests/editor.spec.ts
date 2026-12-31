@@ -1227,6 +1227,8 @@ async function beforeDragging(page: Page, server: StepwiseServer) {
     [placed(page, 2), editorControl(page, "remove")],
     ["frame", placed(page, 3)],
     ["frame", board(page)],
+    // A long swipe to the right, which a browser can take for the way back.
+    [board(page), placed(page, 3)],
   ];
   const pointOf = async (one: Locator | "frame"): Promise<readonly [number, number]> => {
     if (one !== "frame") {

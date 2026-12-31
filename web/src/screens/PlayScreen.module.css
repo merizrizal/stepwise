@@ -130,7 +130,8 @@
 
 /* A tablet held upright: the tools have a line of their own, and the preview stands to the right
    of the program, from its top. The column of the program has a least width, wide enough for a
-   turn in a repeat in a repeat, so that neither moves sideways while the program grows. */
+   turn in a repeat in a repeat, also in a wide system font, so that neither moves sideways while
+   the program grows. */
 @media (min-width: 640px) and (orientation: portrait) {
   .withPreview {
     flex-flow: row wrap;
@@ -144,7 +145,7 @@
   }
 
   .withPreview > div:first-child > div:last-child {
-    min-width: 320px;
+    min-width: 352px;
   }
 }
 

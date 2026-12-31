@@ -268,7 +268,8 @@
     position: sticky;
     top: var(--gap);
     flex: none;
-    width: 260px;
+    /* Wide enough for the four blocks of Builder in two rows, also in a wide system font. */
+    width: 280px;
   }
 
   .program {

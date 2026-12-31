@@ -36,6 +36,13 @@ body,
   grid-template-columns: minmax(0, 1fr);
 }
 
+:root,
+body {
+  /* A long swipe to the side is no way back: it would leave the app, and a drag changes nothing
+     (GR-E4). */
+  overscroll-behavior-x: none;
+}
+
 body {
   min-height: 100%;
   margin: 0;
