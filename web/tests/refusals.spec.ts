@@ -642,6 +642,8 @@ async function tapTwice(page: Page, target: Locator, wanted: Explained): Promise
   await page.mouse.click(x, y);
   await expectExplained(page, ...wanted);
   for (const name of wanted[2]) {
+    // The screen can be drawn once more while the first tap is still at work.
+    await expect(control(page, name)).toHaveAttribute("aria-disabled", "false");
     const box = await boxOf(control(page, name));
     const isApart =
       tapped.x + tapped.width < box.x ||
