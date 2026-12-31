@@ -40,6 +40,8 @@ import {
   program,
   programBlocks,
   programOnPage,
+  runControl,
+  runNames,
 } from "./support/visit-screens.ts";
 
 const { blockNames, editorPictures, editorRefusalPictures, editorRefusals, levelRefusals } =
@@ -235,6 +237,7 @@ for (const { pathway, opened } of [
         .poll(() => buttonNames(page))
         .toEqual([
           translations.pictures.back.id,
+          ...runNames("id"),
           ...allowedBlocks.map((block) => blockNames[block].id),
           editorPictures.placeBack.id,
           editorPictures.placeOn.id,
@@ -641,6 +644,28 @@ test("editor: with the words hidden as for the check without reading, the counte
 // A row of controls with words, as SignControl draws it, and the gap above it.
 const rowBelow = 114;
 
+// The row of the controls of a run stands in that room: below the board, in the window, and none
+// of them over another.
+async function expectRunControls(
+  page: Page,
+  field: { readonly y: number; readonly height: number },
+  height: number,
+  language: Language = "id",
+): Promise<void> {
+  const boxes = [];
+  for (const name of ["run", "pause", "backToStart", "skip"] as const) {
+    const box = await runControl(page, name, language).boundingBox();
+    expect(box).not.toBeNull();
+    boxes.push(box as NonNullable<typeof box>);
+  }
+  for (const [at, box] of boxes.entries()) {
+    expect(box.y).toBeGreaterThanOrEqual(field.y + field.height);
+    expect(box.y + box.height).toBeLessThanOrEqual(height);
+    expect(box.y).toBe(boxes[0]?.y);
+    expect(box.x).toBeGreaterThanOrEqual((boxes[at - 1]?.x ?? 0) + (boxes[at - 1]?.width ?? 0));
+  }
+}
+
 test("editor: at the three sizes the board and the palette stay where they are while the program grows, and on the wide sizes the board stays in the window while the program scrolls", async ({
   page,
   server,
@@ -690,6 +715,9 @@ test("editor: at the three sizes the board and the palette stay where they are w
       // end, with room below it for one row of controls.
       expect(atTop.x + atTop.width).toBeLessThan(palette.x);
       expect(size.height - atTop.y - atTop.height).toBeGreaterThanOrEqual(rowBelow);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await expectRunControls(page, atTop, size.height);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       for (const one of [atTop, scrolled]) {
         expect(one.y).toBeGreaterThanOrEqual(0);
         expect(one.y + one.height).toBeLessThanOrEqual(size.height);
@@ -1465,6 +1493,7 @@ for (const language of ["id", "en"] as const) {
       await page.evaluate(() => window.scrollTo(0, 0));
       const [atTop] = await stays();
       expect(size.height - atTop.y - atTop.height).toBeGreaterThanOrEqual(rowBelow);
+      await expectRunControls(page, atTop, size.height, language);
     }
   });
 }
@@ -1704,6 +1733,7 @@ test("editor: at the three sizes the code preview of 20 blocks two repeats deep 
       expect(code.y).toBeGreaterThanOrEqual(list.y + list.height);
       expect(Math.abs(code.x - list.x)).toBeLessThanOrEqual(1);
       expect(size.height - field.y - field.height).toBeGreaterThanOrEqual(rowBelow);
+      await expectRunControls(page, field, size.height);
     } else {
       // To the right of the program, from its top, and below the tools.
       expect(code.x).toBeGreaterThanOrEqual(list.x + list.width);

@@ -5,8 +5,8 @@
 // A level of a tree is the straight one, or has contents of its own, as the ones that are
 // written by hand here. None of them is a level of the game.
 //
-// The app itself sends no run, so these requests come from test code only. The ID of a
-// profile goes into the header and into no error.
+// The runs here are for what a test needs done before the page is used, so they come from test code
+// and not from the app. The ID of a profile goes into the header and into no error.
 
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

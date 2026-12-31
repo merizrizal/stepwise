@@ -9,6 +9,25 @@
   min-width: 0;
 }
 
+/* The marked place comes into the window with its lines. */
+.program [data-marked] {
+  scroll-margin: var(--gap);
+}
+
+/* A tall window has a hint of 104px at its upper edge. What comes into the window, by the app or by
+   the focus, comes below it (WR-A5, GR-F6). */
+.belowHint button,
+.belowHint [data-marked] {
+  scroll-margin-top: calc(104px + 2 * var(--gap));
+}
+
+@media (min-width: 1000px) and (orientation: landscape) {
+  .belowHint button,
+  .belowHint [data-marked] {
+    scroll-margin-top: var(--gap);
+  }
+}
+
 .tools {
   display: flex;
   flex-direction: column;
@@ -122,6 +141,82 @@
 .list button[aria-pressed="true"] {
   border-radius: 4px;
   background: var(--notice);
+}
+
+/* While a program runs the editor rests, and the child watches the running block in it, so a placed
+   block keeps its full pictures. The dashed line says that it rests (GR-E13). */
+.list button[aria-disabled="true"] > img {
+  opacity: 1;
+}
+
+/* The block of the step on the board: a pointer that comes in from the left, and a second line
+   around it. The chosen block has its line inside and has no pointer (GR-A3, WR-A4). */
+.list li[aria-current="step"] > button {
+  box-shadow:
+    0 0 0 3px var(--surface),
+    0 0 0 7px var(--ink);
+}
+
+.list li[aria-current="step"] > button[aria-pressed="true"] {
+  box-shadow:
+    inset 0 0 0 var(--line) var(--ink),
+    0 0 0 3px var(--surface),
+    0 0 0 7px var(--ink);
+}
+
+.list li[aria-current="step"] > button::before {
+  position: absolute;
+  top: 50%;
+  left: -15px;
+  border-block: 11px solid transparent;
+  border-left: 18px solid var(--ink);
+  content: "";
+  transform: translateY(-50%);
+}
+
+/* Where the run failed (GR-F2): a double line around the block and a pointer that comes in from the
+   right. So it is not the chosen block, with its line inside and its filled ground, and not the
+   running one, with its one thick line and its pointer from the left. The room for the pointer is
+   inside the entry, so that the bracket of a repeat goes around it. */
+.list li[data-marked] {
+  padding-right: 32px;
+}
+
+.list li[data-marked] > button {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--ink),
+    0 0 0 6px var(--surface),
+    0 0 0 8px var(--ink);
+}
+
+.list li[data-marked] > button[aria-pressed="true"] {
+  box-shadow:
+    inset 0 0 0 var(--line) var(--ink),
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--ink),
+    0 0 0 6px var(--surface),
+    0 0 0 8px var(--ink);
+}
+
+/* The same mark at the end of the program: a double bar with the pointer. */
+.end {
+  position: relative;
+  width: 96px;
+  height: 10px;
+  margin: 8px 32px 0 0;
+  border-block: 3px solid var(--ink);
+}
+
+.list li[data-marked] > button::after,
+.end::after {
+  position: absolute;
+  top: 50%;
+  right: -31px;
+  border-block: 11px solid transparent;
+  border-right: 18px solid var(--ink);
+  content: "";
+  transform: translateY(-50%);
 }
 
 /* Where the next block goes. */

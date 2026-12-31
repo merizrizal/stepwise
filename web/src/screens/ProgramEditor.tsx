@@ -1,7 +1,8 @@
 // The editor of a level: the blocks to tap, the controls for the place and for the chosen block, the
-// number of blocks, and the program from top to bottom (GR-E1 to GR-E10, GR-T3, GR-T5). What stands
-// here is decided in play-view.ts. This only draws it and moves the focus. Everything is done by
-// taps on buttons, so that a mouse, a finger and a keyboard do the same, and nothing is dragged.
+// number of blocks, and the program from top to bottom with its running block and, after a failure,
+// the marked place (GR-E1 to GR-E13, GR-A3, GR-F2, GR-T3, GR-T5). What stands here is decided in
+// play-view.ts. This only draws it and moves the focus. Everything is done by taps on buttons, so
+// that a mouse, a finger and a keyboard do the same, and nothing is dragged.
 
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -16,18 +17,23 @@ import {
   type EditorControl,
   type EditorView,
   isPlace,
+  markedStep,
   type Note,
   noName,
   type PaletteBlock,
   type ProgramEntry,
+  runningStep,
 } from "./play-view.ts";
 
 interface ProgramEditorProps {
   readonly view: EditorView;
+  // Whether a hint lies over the upper edge of the window on a tall one. A button or a marked place
+  // that comes into the window then comes below it (WR-A5, GR-F6).
+  readonly isBelowHint: boolean;
   readonly onTap: (action: EditorAction) => void;
 }
 
-export function ProgramEditor({ view, onTap }: ProgramEditorProps) {
+export function ProgramEditor({ view, isBelowHint, onTap }: ProgramEditorProps) {
   const palette = useRef<HTMLDivElement>(null);
   const program = useRef<HTMLDivElement>(null);
   // How often a block of the palette or a control was tapped, which are the taps that a level can
@@ -58,7 +64,7 @@ export function ProgramEditor({ view, onTap }: ProgramEditorProps) {
   }
 
   return (
-    <div className={styles.editor}>
+    <div className={isBelowHint ? `${styles.editor} ${styles.belowHint}` : styles.editor}>
       <div className={styles.tools}>
         <div ref={palette} className={styles.row}>
           {view.palette.map((block) => (
@@ -94,6 +100,8 @@ export function ProgramEditor({ view, onTap }: ProgramEditorProps) {
       </div>
       <div ref={program} className={styles.program}>
         <ProgramList entries={view.program} onTap={onTap} />
+        {/* The end of the program is marked: below the list, also below a place at its end. */}
+        {view.isEndMarked && <div className={styles.end} data-marked={true} />}
       </div>
     </div>
   );
@@ -145,7 +153,7 @@ function Palette({
 }) {
   const language = useLanguage();
   return (
-    <Control name={block.name[language]} onTap={() => onTap(block.action)}>
+    <Control name={block.name[language]} isOff={block.isOff} onTap={() => onTap(block.action)}>
       <Face picture={block.picture} word={block.word} />
     </Control>
   );
@@ -186,9 +194,14 @@ function Entry({
   }
   // The frame of a repeat goes around what is inside it, also when that is nothing.
   return (
-    <li className={entry.body === undefined ? undefined : styles.repeat}>
+    <li
+      className={entry.body === undefined ? undefined : styles.repeat}
+      aria-current={entry.isRunning ? runningStep : entry.isMarked ? markedStep : undefined}
+      data-marked={entry.isMarked || undefined}
+    >
       <Control
         name={entry.name[language]}
+        isOff={entry.isOff}
         isChosen={entry.isChosen}
         onTap={() => onTap(entry.action)}
       >

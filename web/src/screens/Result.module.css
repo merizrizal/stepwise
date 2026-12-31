@@ -1,0 +1,72 @@
+/* It is there also while it holds nothing, and it keeps the room of a result, so that nothing moves
+   when one comes. */
+.result {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  width: min(512px, 100%);
+  min-height: 104px;
+  scroll-margin: var(--gap);
+}
+
+/* A tablet held upright has the program below the board, and a long one scrolls the board out of
+   the window. A hint stays at the upper edge then (GR-F6). On the two wide sizes it stands beside
+   the program, which keeps it in the window already. */
+.hint {
+  position: sticky;
+  top: var(--gap);
+  z-index: 1;
+}
+
+@media (min-width: 1000px) and (orientation: landscape) {
+  .hint {
+    position: static;
+  }
+}
+
+.shown {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap);
+  min-width: 0;
+  padding: 1px var(--gap);
+  border: var(--line) solid var(--ink);
+  border-radius: var(--round);
+  background: var(--surface);
+}
+
+/* It takes the focus when a result comes. Only somebody who moves by the keyboard sees where the
+   focus went, around what stands in it. */
+.result:focus {
+  outline: none;
+}
+
+.result:focus-visible .shown {
+  outline: 5px solid var(--focus);
+  outline-offset: 3px;
+}
+
+/* With a star there is one thing more in the box, so that less room stands between them: the box
+   keeps its height also beside the two ways on. */
+.starred {
+  gap: 6px;
+  padding-inline: 6px;
+}
+
+.star {
+  display: block;
+  flex: none;
+  width: 64px;
+  height: 64px;
+  pointer-events: none;
+}
+
+/* A drawing of a hint reads well from this size on. */
+.picture {
+  display: block;
+  flex: none;
+  width: 96px;
+  height: 96px;
+  pointer-events: none;
+}

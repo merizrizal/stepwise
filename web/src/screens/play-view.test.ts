@@ -5,17 +5,23 @@ import {
   blockSigns,
   editorRefusalSigns,
   editorSigns,
+  hintSigns,
   levelRefusalSigns,
+  playbackSigns,
+  resultSigns,
   signs,
 } from "../art/index.ts";
 import { languages } from "../keys.ts";
 import { type EditorState, openEditor, type Refusal } from "../play/editor.ts";
+import type { PlayControls, PlayedLevel, RunNotice } from "../play/play-session.ts";
 import { type Block, type BlockType, blockTypes } from "../play/program.ts";
 import { translations } from "../translations.ts";
 import {
   asOnePicture,
   type BoardView,
   type EditorView,
+  hasResult,
+  noticeMessage,
   type PlacedBlock,
   type ProgramEntry,
   playView,
@@ -36,9 +42,27 @@ const level = (changes: Partial<Level> = {}): Level => ({
   ...{ starTarget: null, ...changes },
 });
 
-const read = (data: Level): ViewedState => ({
+type Ran = Pick<PlayedLevel, "board" | "result" | "controls">;
+type PlayedMark = NonNullable<PlayedLevel["result"]>["mark"];
+
+const free: PlayControls = {
+  ...{ editor: true, run: "ready", pauseOrGoOn: undefined },
+  ...{ backToStart: false, skip: false },
+};
+
+// What a session holds of a run before any one: the character on the start, the editor free and
+// Run ready.
+const unrun = ({ start: { x, y, direction } }: Level): Ran => ({
+  board: { step: 0, position: { x, y }, direction, event: undefined, block: undefined },
+  result: undefined,
+  controls: free,
+});
+
+const read = (data: Level, ran: Partial<Ran> = {}): ViewedState => ({
   ...{ kind: "level", level: data, dropped: false },
   ...{ editor: openEditor({ blocks: [] }), refused: undefined },
+  ...unrun(data),
+  ...ran,
 });
 
 function boardOf(data: Level): BoardView {
@@ -51,10 +75,13 @@ const grounds = { cell: ".", wall: "W", start: "S", goal: "G" } as const;
 const looks: Record<Direction, string> = { north: "^", east: ">", south: "v", west: "<" };
 
 // The board as a small drawing, a line for each row from the top.
-const drawn = ({ rows }: BoardView) =>
+const drawn = ({ rows, character }: BoardView) =>
   rows.map((row) =>
     row
-      .map(({ ground, character }) => grounds[ground] + (character ? looks[character] : " "))
+      .map(({ x, y, ground }) => {
+        const isHere = character.x === x && character.y === y;
+        return grounds[ground] + (isHere ? looks[character.direction] : " ");
+      })
       .join(""),
   );
 
@@ -83,8 +110,13 @@ test("play view: each state of the reading shows that it waits, a picture with i
   }
   const view = playView(read(level()), 3);
   assert.deepEqual(
-    { ...view, board: typeof view.board, editor: typeof view.editor },
-    { ...resting, number: 3, board: "object", editor: "object" },
+    {
+      ...view,
+      board: typeof view.board,
+      editor: typeof view.editor,
+      controls: typeof view.controls,
+    },
+    { ...resting, number: 3, board: "object", editor: "object", controls: "object" },
   );
 });
 
@@ -108,12 +140,264 @@ test("play view: the board is the level as it was read, row by row from the top 
 test("play view: the character stands on the start alone and looks where the level says", () => {
   for (const [direction, sign] of Object.entries(looks) as [Direction, string][]) {
     const board = boardOf(level({ start: { x: 2, y: 4, direction } }));
-    const cells = board.rows.flat();
-    assert.deepEqual(
-      cells.filter(({ character }) => character !== undefined),
-      [{ x: 2, y: 4, ground: "start", character: direction }],
-    );
+    assert.deepEqual(board.character, {
+      ...{ x: 2, y: 4, direction },
+      ...{ isSliding: false, isBumping: false },
+    });
+    // No cell has a character of its own, so there is one only.
+    for (const cell of board.rows.flat()) {
+      assert.deepEqual(Object.keys(cell), ["x", "y", "ground"]);
+    }
+    assert.equal(board.rows[4]?.[2]?.ground, "start");
     assert.equal(drawn(board)[4], `W . S${sign}. . `);
+  }
+});
+
+// The board of a session at one step of a playback.
+const onStep = (step: number, more: Partial<PlayedLevel["board"]> = {}): PlayedLevel["board"] => ({
+  ...{ step, position: { x: 3, y: 2 }, direction: "west" },
+  ...{ event: "moved", block: [0], ...more },
+});
+const success = { outcome: "reached_goal", star: "none", mark: undefined } as const;
+
+test("play view: the character is where the board of the state says and not on the start, slides only from a first step until the result, and shows an attempt only on a step that hit a wall or left the grid", () => {
+  const at = (board: PlayedLevel["board"], result?: PlayedLevel["result"]) => {
+    const view = playView(read(level(), { board, result }), 1).board;
+    assert.ok(view !== undefined);
+    return view;
+  };
+  const moved = at(onStep(2));
+  assert.deepEqual(moved.character, {
+    ...{ x: 3, y: 2, direction: "west" },
+    ...{ isSliding: true, isBumping: false },
+  });
+  // The start of the level keeps its ground, and the character has left it.
+  assert.equal(drawn(moved)[1], "S . . . . ");
+  assert.equal(drawn(moved)[2], ". W . .<. ");
+  // Back at the start there is nothing to slide from, and after the result nothing slides: a skip
+  // jumps there.
+  const atStart = onStep(0, { event: undefined, block: undefined });
+  assert.equal(at(atStart).character.isSliding, false);
+  assert.equal(at(onStep(1)).character.isSliding, true);
+  assert.equal(at(onStep(9), success).character.isSliding, false);
+  for (const [event, isBumping] of [
+    ["moved", false],
+    ["turned_left", false],
+    ["turned_right", false],
+    ["reached_goal", false],
+    ["hit_wall", true],
+    ["left_grid", true],
+  ] as const) {
+    assert.equal(at(onStep(3, { event })).character.isBumping, isBumping, event);
+  }
+  // The attempt stays to be seen while the result of that step is shown.
+  const failed = { outcome: "hit_wall", star: "none", mark: undefined } as const;
+  assert.equal(at(onStep(3, { event: "hit_wall" }), failed).character.isBumping, true);
+});
+
+test("play view: the four controls of a run are all there from the beginning, and what rests, what waits and whether the second one pauses or goes on is what the state says and nothing else", () => {
+  let cases = 0;
+  for (const run of ["ready", "waiting", "resting"] as const) {
+    for (const pauseOrGoOn of ["pause", "go-on", undefined] as const) {
+      for (const backToStart of [false, true]) {
+        for (const skip of [false, true]) {
+          const controls = { editor: false, run, pauseOrGoOn, backToStart, skip };
+          const goesOn = pauseOrGoOn === "go-on";
+          assert.deepEqual(playView(read(level(), { controls }), 1).controls, [
+            {
+              ...{ key: "run", tap: "run", sign: playbackSigns.run },
+              ...{ isOff: run === "resting", isBusy: run === "waiting" },
+            },
+            {
+              ...{ key: "hold", tap: goesOn ? "goOn" : "pause" },
+              sign: goesOn ? signs.goOn : playbackSigns.pause,
+              isOff: pauseOrGoOn === undefined,
+            },
+            {
+              ...{ key: "back", tap: "backToStart", sign: playbackSigns.backToStart },
+              isOff: !backToStart,
+            },
+            { key: "skip", tap: "skip", sign: playbackSigns.skip, isOff: !skip },
+          ]);
+          cases += 1;
+        }
+      }
+    }
+  }
+  assert.equal(cases, 36);
+  // An empty program can be run: Run is ready (GR-E11).
+  assert.equal(playView(read(level()), 1).controls?.[0]?.isOff, false);
+  for (const kind of ["nothing", "reading", "not-readable", "gone"] as const) {
+    assert.equal("controls" in playView({ kind }, 1), false, kind);
+  }
+});
+
+test("play view: a result is shown only while the state has one: the success for a reached goal alone, else the hint of the pathway for that outcome, with a sentence for Builder", () => {
+  const outcomes = ["reached_goal", "hit_wall", "left_grid", "ended_short", "step_limit"] as const;
+  const shown = new Set<string>();
+  for (const pathway of ["explorer", "builder"] as const) {
+    // The last step is on the board, with what it did, and no result yet (GR-R3).
+    for (const event of ["hit_wall", "left_grid", "reached_goal"] as const) {
+      const last = read(level({ pathway }), { board: onStep(4, { event }) });
+      assert.equal("result" in playView(last, 1), false, event);
+    }
+    for (const outcome of outcomes) {
+      const star = outcome === "reached_goal" ? ("earned" as const) : ("none" as const);
+      const result = { outcome, star, mark: undefined };
+      const view = playView(read(level({ pathway, starTarget: 3 }), { result }), 1);
+      const [sign, text] =
+        outcome === "reached_goal"
+          ? [resultSigns.success, translations.successTexts.reachedGoal]
+          : [hintSigns[`${pathway}_${outcome}`], translations.hintTexts[outcome]];
+      // Only the success has a star here, and a failure never has one.
+      assert.deepEqual(
+        view.result,
+        {
+          sign,
+          ...(pathway === "builder" ? { text } : {}),
+          ...(outcome === "reached_goal" ? { star: signs.star } : {}),
+        },
+        outcome,
+      );
+      shown.add(sign.picture);
+    }
+  }
+  // One success and eight hints.
+  assert.equal(shown.size, 9);
+});
+
+test("play view: the star of a success is the one of the answer, earned or empty or none at all, and neither the star target of the level nor anything else decides it", () => {
+  const stars = [
+    ["earned", { star: signs.star }],
+    ["empty", { star: resultSigns.emptyStar }],
+    // Nothing at all: no member, so no place is kept for a star.
+    ["none", {}],
+  ] as const;
+  for (const pathway of ["explorer", "builder"] as const) {
+    const success = {
+      sign: resultSigns.success,
+      ...(pathway === "builder" ? { text: translations.successTexts.reachedGoal } : {}),
+    };
+    for (const starTarget of [null, 1, 100]) {
+      for (const [star, expected] of stars) {
+        const result = { outcome: "reached_goal", star, mark: undefined } as const;
+        const view = playView(read(level({ pathway, starTarget }), { result }), 1);
+        assert.deepEqual(view.result, { ...success, ...expected }, `${star} ${starTarget}`);
+      }
+    }
+  }
+  assert.notEqual(signs.star.picture, resultSigns.emptyStar.picture);
+});
+
+test("play view: play again and the place of the next level stand only beside a success, the place waits while the list is read, and a success without a next level marks the way to the map", () => {
+  const found = { id: "after", version: 9, position: 4, pathway: "builder" } as const;
+  const { playAgain, nextLevel } = resultSigns;
+  const cases = [
+    [undefined, { playAgain, isReadingNext: true }, undefined],
+    [{ kind: "nothing" }, { playAgain, isReadingNext: true }, undefined],
+    [{ kind: "reading" }, { playAgain, isReadingNext: true }, undefined],
+    [
+      { kind: "found", level: found },
+      { playAgain, isReadingNext: false, next: { sign: nextLevel, level: found } },
+      undefined,
+    ],
+    [{ kind: "none" }, { playAgain, isReadingNext: false }, true],
+  ] as const;
+  const success = { outcome: "reached_goal", star: "none", mark: undefined } as const;
+  const failure = { outcome: "hit_wall", star: "none", mark: undefined } as const;
+  for (const [next, waysOn, isMapMain] of cases) {
+    const won = playView(read(level(), { result: success }), 1, next);
+    assert.deepEqual([won.waysOn, won.isMapMain, won.isHint], [waysOn, isMapMain, undefined]);
+    // Without a success there is nothing of it, whatever was read.
+    for (const result of [undefined, failure]) {
+      const view = playView(read(level(), { result }), 1, next);
+      assert.equal("waysOn" in view || "isMapMain" in view, false);
+    }
+  }
+});
+
+// The editor and the view of a program of which the result marks this place, or none.
+function markedOf(
+  blocks: readonly Block[],
+  result: PlayedLevel["result"],
+  { selected }: { readonly selected?: readonly number[] } = {},
+) {
+  const editor = { ...openEditor({ blocks }), selected };
+  const state = read(level({ pathway: "builder" }), { result });
+  assert.ok(state.kind === "level");
+  const view = playView({ ...state, editor }, 1);
+  assert.ok(view.editor !== undefined);
+  const marked = blocksIn(view.editor.program)
+    .filter(({ isMarked }) => isMarked)
+    .map(({ key }) => key);
+  return { view, marked, isEndMarked: view.editor.isEndMarked };
+}
+
+test("play view: the program is marked where the mark of the result says, at a block also inside two repeats or at the end also of an empty program, and nowhere without one, whatever the outcome", () => {
+  const [move, left]: [Block, Block] = [{ type: "move" }, { type: "turn_left" }];
+  const repeat = (...body: Block[]): Block => ({ type: "repeat", count: 2, body });
+  const blocks = [move, repeat(left, repeat(move)), left];
+  const failed = (outcome: "hit_wall" | "ended_short" | "step_limit", mark: PlayedMark) =>
+    ({ outcome, star: "none", mark }) as const;
+  for (const path of [[0], [1, 0], [1, 1, 0], [2]]) {
+    const at = markedOf(blocks, failed("hit_wall", { kind: "block", path }));
+    assert.deepEqual([at.marked, at.isEndMarked], [[path.join(".")], false]);
+  }
+  for (const program of [blocks, []]) {
+    const end = markedOf(program, failed("ended_short", { kind: "end" }));
+    assert.deepEqual([end.marked, end.isEndMarked], [[], true]);
+    // The place of the next block stands where it stood, also at the end.
+    assert.equal(written(end.view.editor?.program ?? []).at(-1), "|");
+  }
+  // Only the mark says it: not the outcome, and not the trace.
+  for (const outcome of ["hit_wall", "ended_short", "step_limit"] as const) {
+    const none = markedOf(blocks, failed(outcome, undefined));
+    assert.deepEqual([none.marked, none.isEndMarked], [[], false], outcome);
+  }
+  const unrunView = markedOf(blocks, undefined);
+  assert.deepEqual([unrunView.marked, unrunView.isEndMarked], [[], false]);
+  // The chosen block is another matter.
+  const both = markedOf(blocks, failed("hit_wall", { kind: "block", path: [2] }), {
+    selected: [0],
+  });
+  assert.deepEqual(both.marked, ["2"]);
+  assert.deepEqual(
+    blocksIn(both.view.editor?.program ?? [])
+      .filter(({ isChosen }) => isChosen)
+      .map(({ key }) => key),
+    ["0"],
+  );
+});
+
+test("play view: a result of a failure is a hint, which stays in view, and a success and a level without a result are none", () => {
+  for (const pathway of ["explorer", "builder"] as const) {
+    for (const outcome of ["hit_wall", "left_grid", "ended_short", "step_limit"] as const) {
+      const result = { outcome, star: "none", mark: undefined } as const;
+      assert.equal(playView(read(level({ pathway }), { result }), 1).isHint, true, outcome);
+    }
+    const state = read(level({ pathway }), { result: success });
+    assert.equal("isHint" in playView(state, 1), false);
+    assert.equal("isHint" in playView(read(level({ pathway })), 1), false);
+    assert.equal(hasResult(state), true);
+    assert.equal(hasResult(read(level({ pathway }))), false);
+  }
+  assert.equal(hasResult({ kind: "reading" }), false);
+});
+
+test("play view: each reason why a run gave nothing to play has its picture and words, those about the level their own, and a limit the sign of a wait", () => {
+  const { errors, levelRefusals } = translations;
+  const wanted: Record<RunNotice, unknown> = {
+    wait: { sign: signs.later, text: errors.rateLimited },
+    outdated: { sign: levelRefusalSigns.levelChanged, text: levelRefusals.levelChanged },
+    gone: { sign: levelRefusalSigns.levelGone, text: levelRefusals.levelGone },
+    locked: { sign: levelRefusalSigns.levelLocked, text: levelRefusals.levelLocked },
+    refused: { sign: signs.generalError, text: errors.general },
+    lost: { sign: signs.generalError, text: errors.general },
+  };
+  for (const [notice, message] of Object.entries(wanted) as [RunNotice, unknown][]) {
+    assert.deepEqual(noticeMessage(notice), message, notice);
+    // The same object each time, so that the app can tell its own message.
+    assert.equal(noticeMessage(notice), noticeMessage(notice), notice);
   }
 });
 
@@ -163,6 +447,7 @@ function editorOf(
   const editor = { ...opened, place: place ?? opened.place, selected };
   const state: ViewedState = {
     ...{ kind: "level", level: level(ofLevel), dropped: false, editor, refused },
+    ...unrun(level(ofLevel)),
   };
   const view = playView(state, 1).editor;
   assert.ok(view !== undefined);
@@ -203,7 +488,7 @@ test("play view: the palette holds exactly the blocks of the level in its order,
         palette,
         allowedBlocks.map((block) => {
           const { picture, name } = blockSigns[block];
-          const face = { key: block, action: { kind: "add", block }, picture, name };
+          const face = { key: block, action: { kind: "add", block }, isOff: false, picture, name };
           return pathway === "builder" ? { ...face, word: name } : face;
         }),
       );
@@ -252,6 +537,77 @@ test("play view: each block is chosen by its own tap, the chosen one alone is ma
     // The word beside the picture has no number: the count stands there as a numeral.
     assert.deepEqual(outer.word, pathway === "builder" ? name : undefined);
     assert.equal("word" in first, pathway === "builder");
+  }
+});
+
+// The editor of a program while the state holds these controls and this step.
+function ranEditorOf(
+  blocks: readonly Block[],
+  {
+    selected,
+    controls = free,
+    block,
+    pathway = "explorer",
+  }: {
+    readonly selected?: readonly number[];
+    readonly controls?: PlayControls;
+    readonly block?: readonly number[];
+    readonly pathway?: Level["pathway"];
+  },
+): EditorView {
+  const data = level({ pathway });
+  const editor = { ...openEditor({ blocks }), selected };
+  const state = read(data, { controls, board: onStep(1, { block }) });
+  assert.ok(state.kind === "level");
+  const view = playView({ ...state, editor }, 1).editor;
+  assert.ok(view !== undefined);
+  return view;
+}
+
+test("play view: while the editor rests every block of the palette and of the program and every control of the editor rests, and the program is read as it was", () => {
+  const blocks = [move, repeat(3, left, repeat(2, right)), move];
+  const resting = { ...free, editor: false, run: "resting" } as const;
+  for (const selected of [undefined, [1], [1, 1, 0]]) {
+    const [open, held] = [free, resting].map((controls) =>
+      ranEditorOf(blocks, { ...(selected ? { selected } : {}), controls }),
+    ) as [EditorView, EditorView];
+    const offs = (view: EditorView) => [
+      ...view.palette.map(({ isOff }) => isOff),
+      ...blocksIn(view.program).map(({ isOff }) => isOff),
+      ...controlsOf(view).map(({ isOff }) => isOff),
+    ];
+    assert.deepEqual(new Set(offs(held)), new Set([true]));
+    assert.ok(offs(held).length > 10);
+    assert.equal(offs(held).length, offs(open).length);
+    assert.equal(written(held.program), written(open.program));
+    assert.deepEqual(held.counter, open.counter);
+    assert.deepEqual(
+      [...open.palette, ...blocksIn(open.program)].filter(({ isOff }) => isOff),
+      [],
+    );
+  }
+});
+
+test("play view: the block of the step on the board alone is marked as running, also inside two repeats, in both pathways, and whether it is chosen is another matter", () => {
+  const blocks = [move, repeat(3, left, repeat(2, right)), move];
+  const running = (view: EditorView) =>
+    blocksIn(view.program)
+      .filter(({ isRunning }) => isRunning)
+      .map(({ key }) => key);
+  for (const pathway of ["explorer", "builder"] as const) {
+    for (const block of [[0], [1, 0], [1, 1, 0], [2]]) {
+      assert.deepEqual(running(ranEditorOf(blocks, { block, pathway })), [block.join(".")]);
+    }
+    // At the start and after the result no block runs.
+    assert.deepEqual(running(ranEditorOf(blocks, { pathway })), []);
+    const both = ranEditorOf(blocks, { block: [1, 0], selected: [2], pathway });
+    assert.deepEqual(running(both), ["1.0"]);
+    assert.deepEqual(
+      blocksIn(both.program)
+        .filter(({ isChosen }) => isChosen)
+        .map(({ key }) => key),
+      ["2"],
+    );
   }
 });
 

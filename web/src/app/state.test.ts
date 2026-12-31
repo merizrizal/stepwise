@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
-import type { Profile } from "../api/outcome.ts";
-import { cueOf, cueSign, signs } from "../art/index.ts";
+import type { LevelList, Outcome, Profile } from "../api/outcome.ts";
+import type { JudgedRun } from "../api/play-answers.ts";
+import { cueOf, cueSign, levelRefusalSigns, signs } from "../art/index.ts";
 import type { Language } from "../keys.ts";
 import { FakeClock, FakeLocks, FakeStorage } from "../storage/fakes.ts";
 import { languageKey } from "../storage/language.ts";
@@ -355,6 +356,7 @@ test("state: a running action shows the waiting sign where it is begun, and for 
     language: ["settings"],
     "new-code": ["show-code"],
     removing: ["card-removal", "deletion"],
+    run: ["level"],
   };
   for (const [action, on] of Object.entries(wanted) as [AppAction, readonly ScreenName[]][]) {
     const one = open();
@@ -580,29 +582,370 @@ test("state: what a child builds is there again when the same player opens the l
   assert.equal((await openFirst(a, { ...readData, version: 4, maxBlocks: 1 })).dropped, false);
 });
 
-test("state: no way leads to a run, and a tap on Run would send nothing and leave the editor", async () => {
+// The first level of the first player, opened and read, with the blocks built that the test says.
+async function openBuilt(one: Opened, moves = 1, player = a, data = readData) {
+  show(one, "pathway", player);
+  one.app.place.openMap("explorer");
+  one.app.place.openLevel({ id: "first", version: 2, position: 1, pathway: "explorer" });
+  one.fake.answer("readLevel", { kind: "success", data });
+  await nextTurn();
+  for (let at = 0; at < moves; at += 1) {
+    one.app.play.edit({ kind: "add", block: "move" });
+  }
+}
+
+const runsOf = ({ fake }: Opened) => fake.calls.filter(({ name }) => name === "runProgram");
+
+// The answer to a run of one move, which leads to the goal of the level above.
+const solved: Outcome<JudgedRun> = {
+  kind: "success",
+  data: {
+    ...{ outcome: "reached_goal", star: false, blockCount: 1 },
+    steps: [
+      {
+        ...{ step: 1, block: [0], event: "reached_goal" },
+        ...{ position: { x: 1, y: 0 }, direction: "east" },
+      },
+    ],
+  },
+};
+
+test("state: opening, editing, leaving and returning send no run; one tap on Run sends one, with the player, the level as read and the program as built, and five quick taps send one too", async () => {
   const one = open();
   one.app.listen(drawAtOnce);
-  const { place: held, play } = one.app;
-  show(one, "pathway", a);
-  held.openMap("explorer");
-  held.openLevel({ id: "first", version: 3, position: 1, pathway: "explorer" });
+  const { place: held, play, screens } = one.app;
+  await openBuilt(one, 2);
+  play.edit({ kind: "select", path: [0] });
+  play.edit({ kind: "remove" });
+  // Leaving, time passing, a return to the level and a return from the page cache.
+  screens.goBack("map");
+  one.page.clock.pass(600_000);
+  held.openLevel({ id: "first", version: 2, position: 1, pathway: "explorer" });
   one.fake.answer("readLevel", { kind: "success", data: readData });
   await nextTurn();
-  play.edit({ kind: "add", block: "move" });
-  const before = one.fake.calls.length;
+  one.page.tell("pagehide", { persisted: true });
+  one.page.tell("pageshow", { persisted: true });
+  one.fake.answer("readLevel", { kind: "success", data: readData });
+  await nextTurn();
+  one.page.clock.pass(600_000);
+  assert.deepEqual(runsOf(one), []);
+  const before = one.fake.names();
 
   play.run();
-  await nextTurn();
-  assert.equal(one.fake.calls.length, before);
-  assert.equal(one.fake.names().filter((name) => name === "runProgram").length, 0);
-  const after = played(one.app);
   assert.deepEqual(
-    [after.controls.editor, after.result, after.notice],
-    [true, undefined, undefined],
+    runsOf(one).map(({ given }) => given),
+    [[a, readData, { blocks: [{ type: "move" }] }]],
   );
+  // The version is that of the read level, not the one that the map listed.
+  assert.notEqual(readData.version, held.level()?.version);
+  assert.deepEqual(
+    [played(one.app).controls.run, played(one.app).controls.editor],
+    ["waiting", false],
+  );
+  assert.equal(one.app.waiting.isShown(), true);
+  for (let tap = 0; tap < 4; tap += 1) {
+    play.run();
+    play.edit({ kind: "add", block: "move" });
+  }
+  await nextTurn();
+  assert.equal(runsOf(one).length, 1);
+  assert.equal(played(one.app).editor.program.blocks.length, 1);
+
+  one.fake.answer("runProgram", solved);
+  await nextTurn();
+  assert.equal(one.app.waiting.isShown(), false);
+  // The playback is that of the answer, moved by the clock of the page alone.
+  assert.equal(played(one.app).board.step, 0);
+  one.page.clock.pass(400);
+  assert.deepEqual(played(one.app).board.position, { x: 1, y: 0 });
+  assert.equal(played(one.app).result, undefined);
+  assert.deepEqual(one.fake.names(), [...before, "runProgram"]);
+  one.page.clock.pass(400);
+  assert.equal(played(one.app).result?.outcome, "reached_goal");
+  assert.equal(one.app.messages.shown(), undefined);
+  // The one run, and after its success the one reading of the list, are the only calls of all
+  // this: no second reading of the level and no other call.
+  assert.deepEqual(one.fake.names(), [...before, "runProgram", "readLevels"]);
+});
+
+test("state: a success is noted in the one store of kept programs, so the next opening of the level begins empty", async () => {
+  const one = open();
+  one.app.listen(drawAtOnce);
+  await openBuilt(one);
+  one.app.play.run();
+  one.fake.answer("runProgram", solved);
+  await nextTurn();
+  one.app.screens.goBack("map");
+  await openBuilt(one, 0);
+  assert.deepEqual(played(one.app).editor.program, { blocks: [] });
+});
+
+// The list of the pathway with the level above, first, and the one that follows it.
+const listed = (next: "current" | "locked" | "solved"): Outcome<LevelList> => ({
+  kind: "success",
+  data: {
+    pathway: "explorer",
+    levels: [
+      { id: "first", version: 3, position: 1, state: "solved", star: false, bestBlocks: 1 },
+      { id: "second", version: 7, position: 2, state: next, star: false, bestBlocks: null },
+    ],
+  },
+});
+
+const listReads = ({ fake }: Opened) => fake.calls.filter(({ name }) => name === "readLevels");
+
+// The one step of that playback: its beginning and its end, each with its own timer.
+function playOut({ page }: Opened) {
+  page.clock.pass(400);
+  page.clock.pass(400);
+}
+
+// Answers the run that waits and lets its one step pass.
+async function solve(one: Opened) {
+  one.fake.answer("runProgram", solved);
+  await nextTurn();
+  playOut(one);
+  assert.equal(played(one.app).result?.outcome, "reached_goal");
+}
+
+test("state: each success has the level list read once when it is shown, not for a repeated playback, and the next level goes at the first change, at a new run and at 'play again', but not at back to start", async () => {
+  const one = open();
+  one.app.listen(drawAtOnce);
+  await openBuilt(one);
+  const { next, play } = one.app;
+  const before = listReads(one).length;
+  const reads = () => listReads(one).length - before;
+
+  play.run();
+  one.fake.answer("runProgram", solved);
+  await nextTurn();
+  assert.equal(reads(), 0);
+  assert.deepEqual(next.state(), { kind: "nothing" });
+  playOut(one);
+  assert.equal(reads(), 1);
+  assert.deepEqual(listReads(one).at(-1)?.given, [a, "explorer"]);
+  assert.deepEqual(next.state(), { kind: "reading" });
+  listReads(one).at(-1)?.answer(listed("current"));
+  await nextTurn();
+  // The entry of the list, with its own version and position.
+  const found = next.state();
+  assert.deepEqual(found, {
+    kind: "found",
+    level: { id: "second", version: 7, position: 2, pathway: "explorer" },
+  });
+
+  // Back to start hides the result and takes nothing away, and the same playback reads nothing.
+  play.backToStart();
+  assert.equal(played(one.app).result, undefined);
+  assert.equal(next.state(), found);
+  play.goOn();
+  playOut(one);
+  assert.equal(played(one.app).result?.outcome, "reached_goal");
+  play.backToStart();
+  play.skip();
+  assert.equal(played(one.app).result?.outcome, "reached_goal");
+  assert.equal(next.state(), found);
+  // A choice of a block leaves the program and the result.
+  play.edit({ kind: "select", path: [0] });
+  assert.equal(next.state(), found);
+  assert.equal(reads(), 1);
+
+  // The first change of the program.
+  play.edit({ kind: "remove" });
+  assert.equal(played(one.app).result, undefined);
+  assert.deepEqual(next.state(), { kind: "nothing" });
+
+  // A new run from a success takes the next level away as it is sent.
   play.edit({ kind: "add", block: "move" });
-  assert.equal(played(one.app).editor.program.blocks.length, 2);
+  play.run();
+  await solve(one);
+  listReads(one).at(-1)?.answer(listed("solved"));
+  await nextTurn();
+  assert.equal(next.state().kind, "found");
+  play.run();
+  assert.deepEqual(next.state(), { kind: "nothing" });
+  await solve(one);
+  assert.equal(reads(), 3);
+  listReads(one).at(-1)?.answer(listed("locked"));
+  await nextTurn();
+  assert.deepEqual(next.state(), { kind: "none" });
+
+  // "Play again", also before the list has come: the late answer counts for nothing.
+  play.run();
+  await solve(one);
+  assert.deepEqual(next.state(), { kind: "reading" });
+  play.playAgain();
+  assert.deepEqual(next.state(), { kind: "nothing" });
+  listReads(one).at(-1)?.answer(listed("current"));
+  await nextTurn();
+  assert.deepEqual(next.state(), { kind: "nothing" });
+  assert.equal(reads(), 4);
+  assert.equal(one.app.messages.shown(), undefined);
+});
+
+test("state: a run that does not reach the goal has no list read, and a player whom the list read does not know gets a marked card", async () => {
+  const one = open();
+  one.app.listen(drawAtOnce);
+  await openBuilt(one);
+  const before = listReads(one).length;
+  one.app.play.run();
+  one.fake.answer("runProgram", {
+    kind: "success",
+    data: { outcome: "ended_short", star: false, blockCount: 1, steps: [] },
+  });
+  await nextTurn();
+  assert.equal(played(one.app).result?.outcome, "ended_short");
+  assert.equal(listReads(one).length, before);
+
+  one.app.play.run();
+  await solve(one);
+  listReads(one).at(-1)?.answer({ kind: "not-known" });
+  await nextTurn();
+  assert.equal(place(one), "start");
+  assert.equal(one.app.cards.stateOf(a).kind, "unknown");
+});
+
+test("state: a new visit of the screen has no playback and no timer of it, also after a return from the page cache, and Run waits there for an old run, with both waiting signs, until it has ended", async () => {
+  const one = open();
+  one.app.listen(drawAtOnce);
+  await openBuilt(one);
+  one.app.play.run();
+  one.fake.answer("runProgram", solved);
+  await nextTurn();
+  one.page.tell("pagehide", { persisted: true });
+  one.page.tell("pageshow", { persisted: true });
+  one.fake.answer("readLevel", { kind: "success", data: readData });
+  await nextTurn();
+  one.page.clock.pass(60_000);
+  assert.deepEqual(
+    [played(one.app).board.step, played(one.app).result, played(one.app).controls.run],
+    [0, undefined, "ready"],
+  );
+
+  // A run that has not ended when the child leaves.
+  one.app.play.edit({ kind: "add", block: "move" });
+  one.app.play.run();
+  one.app.screens.goBack("map");
+  await openBuilt(one, 0);
+  assert.deepEqual(
+    [played(one.app).controls.run, played(one.app).controls.editor, one.app.waiting.isShown()],
+    ["waiting", true, true],
+  );
+  one.app.play.run();
+  assert.equal(runsOf(one).length, 2);
+  // Its answer shows nothing here, and then Run is free.
+  one.fake.answer("runProgram", { kind: "lost" });
+  await nextTurn();
+  assert.deepEqual(
+    [played(one.app).controls.run, played(one.app).result, one.app.messages.shown()],
+    ["ready", undefined, undefined],
+  );
+  assert.equal(one.app.waiting.isShown(), false);
+});
+
+test("state: a run that gave nothing to play is said in the message area with its own words, the next tap takes them away, and a second equal failure is said anew", async () => {
+  const { errors, levelRefusals } = translations;
+  for (const [answer, sign, text] of [
+    [lost, signs.generalError, errors.general],
+    [{ kind: "refused", code: "invalid_program" }, signs.generalError, errors.general],
+    [
+      { kind: "refused", code: "level_version_outdated" },
+      levelRefusalSigns.levelChanged,
+      levelRefusals.levelChanged,
+    ],
+    [
+      { kind: "refused", code: "unknown_level" },
+      levelRefusalSigns.levelGone,
+      levelRefusals.levelGone,
+    ],
+    [
+      { kind: "refused", code: "level_locked" },
+      levelRefusalSigns.levelLocked,
+      levelRefusals.levelLocked,
+    ],
+  ] as const) {
+    const one = open();
+    one.app.listen(drawAtOnce);
+    await openBuilt(one);
+    const { messages, play } = one.app;
+    const seen: unknown[] = [];
+    messages.onChange(() => seen.push(messages.shown()));
+    play.run();
+    one.fake.answer("runProgram", answer);
+    await nextTurn();
+    assert.deepEqual(messages.shown(), { sign, text });
+    assert.equal(played(one.app).editor.program.blocks.length, 1);
+    if (!("code" in answer) || answer.code === "invalid_program") {
+      play.run();
+      assert.equal(messages.shown(), undefined);
+      one.fake.answer("runProgram", answer);
+      await nextTurn();
+      // Put in, taken away and put in again.
+      assert.deepEqual(seen, [{ sign, text }, undefined, { sign, text }]);
+    } else {
+      play.run();
+      assert.equal(runsOf(one).length, 1);
+      assert.deepEqual(messages.shown(), { sign, text });
+    }
+  }
+});
+
+test("state: the message of a limit goes with the wait, which holds Run on every level and for every player, and no message goes to a visit that did not tap", async () => {
+  const limited = { kind: "refused", code: "rate_limited", waitSeconds: 5 } as const;
+  const said = { sign: signs.later, text: translations.errors.rateLimited };
+  const one = open();
+  one.app.listen(drawAtOnce);
+  await openBuilt(one);
+  one.app.play.run();
+  one.fake.answer("runProgram", limited);
+  await nextTurn();
+  assert.deepEqual(one.app.messages.shown(), said);
+  assert.equal(played(one.app).controls.run, "waiting");
+  assert.equal(one.app.waiting.isShown(), false);
+  one.page.clock.pass(5_999);
+  assert.deepEqual(one.app.messages.shown(), said);
+  one.page.clock.pass(1);
+  assert.equal(one.app.messages.shown(), undefined);
+  assert.equal(played(one.app).controls.run, "ready");
+  assert.equal(runsOf(one).length, 1);
+
+  // The answer comes after the child has left: the wait holds, and nothing is said anywhere.
+  one.app.play.run();
+  one.app.screens.goBack("map");
+  await openBuilt(one, 1, b);
+  one.fake.answer("runProgram", limited);
+  await nextTurn();
+  assert.equal(one.app.messages.shown(), undefined);
+  assert.equal(played(one.app).controls.run, "waiting");
+  one.app.play.run();
+  assert.equal(runsOf(one).length, 2);
+});
+
+test("state: a message of another part of the app stays when the play session has nothing to say", async () => {
+  const one = open();
+  one.app.listen(drawAtOnce);
+  await openBuilt(one);
+  const { messages, screens, play } = one.app;
+  play.run();
+  one.fake.answer("runProgram", lost);
+  await nextTurn();
+  // Somebody else puts a message in on the same visit: the next tap leaves it.
+  messages.show(screens.shown(), message);
+  play.run();
+  assert.equal(messages.shown(), message);
+});
+
+test("state: a player whom the server does not know when a program is run gets a marked card and is led to the start screen", async () => {
+  const one = open();
+  one.app.listen(drawAtOnce);
+  await openBuilt(one);
+  one.app.play.run();
+  one.fake.answer("runProgram", { kind: "not-known" });
+  await nextTurn();
+  assert.equal(place(one), "start");
+  assert.equal(one.app.cards.stateOf(a).kind, "unknown");
+  assert.notEqual(one.app.cards.stateOf(b).kind, "unknown");
+  assert.equal(one.app.messages.shown(), undefined);
 });
 
 test("state: a player whom the server does not know when a level is read gets a marked card and is led to the start screen", async () => {

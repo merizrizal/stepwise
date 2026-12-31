@@ -37,8 +37,8 @@
   margin-top: var(--gap);
 }
 
-/* The board above the editor. On the two wide sizes it stands beside the editor and stays in the
-   window while the program scrolls (GR-F6, GR-T4). */
+/* The board with its controls and the result above the editor. On the two wide sizes they stand
+   beside the editor and stay in the window while the program scrolls (GR-A9, GR-F6, GR-T4). */
 .level {
   display: flex;
   flex-direction: column;
@@ -47,11 +47,65 @@
   width: 100%;
 }
 
-/* A square whose side follows from the window, so that 5 by 5 to 8 by 8 cells fit the three sizes
-   without scrolling (WR-A6), with room for the frame and the number above it and for one row of
-   controls with words below it. */
+/* Around the board, its controls and the result. On a tall window this box is not there for the
+   layout: the two stand one after the other above the editor. */
+.beside {
+  display: contents;
+}
+
+/* The board and the controls of a run, which come into the window together. */
 .stage {
-  width: min(512px, 100%, max(280px, calc(100vh - 300px)));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  scroll-margin: var(--gap);
+}
+
+/* Around the result. Beside a success it holds the two ways on as well. Without them this box is
+   not there for the layout, so that a hint stays in view. */
+.ending {
+  display: contents;
+}
+
+/* Play again at the left, the next level at the right. The two places are there from the moment of
+   the success, so that nothing moves when the next level comes or does not come (GR-S5). */
+.withWaysOn {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 64px;
+  gap: 6px;
+  width: min(512px, 100%);
+}
+
+/* As high as the result, and what stands in it fills it. */
+.way {
+  display: grid;
+}
+
+/* Narrower than other controls, and still far above the smallest target. */
+.way > button {
+  padding: 4px;
+}
+
+.way > span {
+  place-self: center;
+}
+
+/* After a success without a next level the way to the map, which is the control of the frame, is
+   marked as the main one by a second line inside it (GR-S5). */
+:global(main):has(.mapIsMain) > div:first-child button {
+  box-shadow:
+    inset 0 0 0 3px var(--surface),
+    inset 0 0 0 6px var(--ink);
+  background: var(--notice);
+}
+
+/* A square whose side follows from the window, so that 5 by 5 to 8 by 8 cells fit the three sizes
+   without scrolling (WR-A6), with room for the frame and the number above it, and below it for the
+   row of controls and for a result. */
+.field {
+  width: min(512px, 100%, max(280px, calc(100vh - 374px)));
 }
 
 /* Around an editor without a code preview: for the layout this box is not there. */
@@ -118,9 +172,15 @@
     gap: 24px;
   }
 
-  .stage {
+  /* Wider than the board, so that a result has its room beside its picture. */
+  .beside {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
     position: sticky;
     top: var(--gap);
-    flex: none;
+    gap: 8px;
+    width: min(512px, 100%, max(280px, calc(100vh - 300px)));
   }
 }

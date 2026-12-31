@@ -2,6 +2,7 @@
 // stands anywhere else. The type check refuses a missing key, a missing
 // language and a repeated key.
 
+import type { RunOutcome } from "./api/play-answers.ts";
 import type { AvatarKey, Language, NicknameKey, Pathway } from "./keys.ts";
 import type { BlockType } from "./play/program.ts";
 
@@ -43,6 +44,13 @@ export type ResultPictureName = "success" | "emptyStar" | "nextLevel" | "playAga
 
 // What Builder reads with a success (GR-S3).
 export type SuccessText = "reachedGoal";
+
+// A run that does not reach the goal ends in one of these (FR-09).
+export type FailureOutcome = Exclude<RunOutcome, "reached_goal">;
+
+// The hint of each failure, one set for each pathway (GR-F1, GR-F5). A missing one of the eight
+// is a type error, also Explorer's for too many steps, which no Explorer level can cause today.
+export type HintName = `${Pathway}_${FailureOutcome}`;
 
 export type ExplanationText =
   "full" | "noStorage" | "newer" | "newerAndNotSaved" | "damaged" | "notSaved" | "notSavedForNewer";
@@ -120,6 +128,8 @@ type Translations = {
   playbackPictures: Record<PlaybackPictureName, Text>;
   resultPictures: Record<ResultPictureName, Text>;
   successTexts: Record<SuccessText, Text>;
+  hintPictures: Record<HintName, Text>;
+  hintTexts: Record<FailureOutcome, Text>;
   cards: Record<CardText, Text>;
   deletion: Record<DeletionText, Text>;
   explanations: Record<ExplanationText, Text>;
@@ -305,6 +315,40 @@ export const translations: Translations = {
   // star, with an empty star and on a level without a star target (GR-S3).
   successTexts: {
     reachedGoal: { id: "Kamu berhasil sampai di tujuan!", en: "You made it to the goal!" },
+  },
+  // What a screen reader says for the picture of a hint. Explorer hears it, because the failures
+  // have no announcement of their own, so it carries what the picture shows. None calls a block,
+  // the program or the child wrong. Drafts.
+  hintPictures: {
+    explorer_hit_wall: { id: "Ada tembok di jalan", en: "A wall is in the way" },
+    explorer_left_grid: { id: "Papannya habis di sini", en: "The board ends here" },
+    explorer_ended_short: { id: "Tujuan masih di depan", en: "The goal is still ahead" },
+    explorer_step_limit: { id: "Jalannya berputar terus", en: "Going round and round" },
+    builder_hit_wall: { id: "Tembok di depan", en: "Wall ahead" },
+    builder_left_grid: { id: "Tepi papan", en: "Edge of the board" },
+    builder_ended_short: { id: "Jalan belum selesai", en: "Way not finished" },
+    builder_step_limit: { id: "Program berjalan terus", en: "Program going on and on" },
+  },
+  // What Builder reads and hears with a failure, one sentence each. The one for a way that ends
+  // short speaks of the way that is still missing, the one for too many steps of the whole
+  // program. None calls anything wrong. Drafts.
+  hintTexts: {
+    hit_wall: {
+      id: "Ada tembok di depan, jadi coba cari jalan memutar, ya.",
+      en: "There is a wall ahead, so try to find a way around it.",
+    },
+    left_grid: {
+      id: "Di depan sudah tepi papan, jadi coba arah yang lain, ya.",
+      en: "The board ends there, so try another direction.",
+    },
+    ended_short: {
+      id: "Masih ada jalan yang harus dilalui untuk sampai di tujuan.",
+      en: "There is still some way to go to reach the goal.",
+    },
+    step_limit: {
+      id: "Seluruh programmu berjalan terus, tetapi belum sampai di tujuan.",
+      en: "Your whole program went on and on without reaching the goal.",
+    },
   },
   // On the card of a player, and in the question before a card is taken away. They speak
   // of the card, because that is all that goes, and none of them sounds like a lock

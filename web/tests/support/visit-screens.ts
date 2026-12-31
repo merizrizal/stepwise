@@ -70,6 +70,107 @@ export const programBlocks = (page: Page) => program(page).getByRole("button");
 // The one place where the next block goes.
 export const placeMark = (page: Page, language: Language = "id") =>
   page.getByRole("img", { name: translations.editorPictures.place[language], exact: true });
+const { playbackPictures } = translations;
+
+export type RunControlName = keyof typeof playbackPictures | "goOn";
+
+// The name of one of the controls of a run. To go on has a name of the frame.
+export const runName = (name: RunControlName, language: Language = "id") =>
+  name === "goOn" ? names.goOn[language] : playbackPictures[name][language];
+export const runControl = (page: Page, name: RunControlName, language: Language = "id") =>
+  page.getByRole("button", { name: runName(name, language), exact: true });
+// The four of them before any run, in the order in which they stand.
+export const runNames = (language: Language = "id") =>
+  (["run", "pause", "backToStart", "skip"] as const).map((name) => runName(name, language));
+// The place of the result of a run. It is the one part of a screen beside its frame that the app
+// gives the focus to and that Tab does not stop at.
+export const resultArea = (page: Page) => page.locator("main div[tabindex='-1']");
+
+const { hintPictures, hintTexts, resultPictures, successTexts } = translations;
+
+// The star beside a success: the drawing and the name of the earned one and of the empty one.
+export type ShownStar = "earned" | "empty" | "none";
+const starDrawings = {
+  earned: ["star", names.star],
+  empty: ["empty-star", resultPictures.emptyStar],
+} as const;
+
+// The result of a run is on the page, as its pathway shows it. For a success the star is demanded
+// by name, also "none"; a failure has none.
+export async function expectResult(
+  page: Page,
+  pathway: Pathway,
+  outcome: keyof typeof hintTexts | "reached_goal",
+  language: Language = "id",
+  star?: ShownStar,
+): Promise<void> {
+  if ((outcome === "reached_goal") !== (star !== undefined)) {
+    throw new Error(`The star of ${outcome} is ${star}: name it for a success, and only there.`);
+  }
+  const drawn = star === undefined || star === "none" ? undefined : starDrawings[star];
+  const area = resultArea(page);
+  const pictures = area.locator("img");
+  await expect(pictures).toHaveCount(drawn === undefined ? 1 : 2);
+  const picture = pictures.first();
+  if (drawn !== undefined) {
+    await expect(pictures.last()).toHaveAttribute("src", new RegExp(`/${drawn[0]}-`));
+    await expect(pictures.last()).toHaveAttribute("alt", drawn[1][language]);
+  }
+  const [file, name, words] =
+    outcome === "reached_goal"
+      ? ["success", resultPictures.success, successTexts.reachedGoal]
+      : [
+          `${pathway}-${outcome.replaceAll("_", "-")}`,
+          hintPictures[`${pathway}_${outcome}`],
+          hintTexts[outcome],
+        ];
+  await expect(picture).toHaveAttribute("src", new RegExp(`/${file}-`));
+  await expect(picture).toHaveAttribute("alt", pathway === "builder" ? "" : name[language]);
+  await expect(area).toHaveText(pathway === "builder" ? words[language] : "");
+}
+
+// The names and the words of every success and hint in both languages, of the stars and of the ways
+// on, and their drawings, none of which may be in the document while no result is shown, also not
+// where nothing is seen (GR-R3). The name of the earned star is a part of other words, so it is
+// looked for as a whole name.
+const resultWords = [
+  ...Object.values(hintPictures),
+  ...Object.values(hintTexts),
+  ...Object.values(resultPictures),
+  successTexts.reachedGoal,
+  { id: `alt="${names.star.id}"`, en: `alt="${names.star.en}"` },
+].flatMap(({ id, en }) => [id, en]);
+const resultDrawings =
+  /\/(success|star|empty-star|next-level|play-again|(explorer|builder)-(hit-wall|left-grid|ended-short|step-limit))-[^"]*\.svg/;
+
+export async function expectNoResult(page: Page): Promise<void> {
+  await expect(resultArea(page)).toBeEmpty();
+  const all = await page.evaluate(() => document.documentElement.outerHTML);
+  expect(resultWords.filter((words) => all.includes(words))).toEqual([]);
+  expect(all).not.toMatch(resultDrawings);
+}
+
+// Where the character is drawn: the column and the row of the cell that its drawing covers, and the
+// way it looks. While it is on its way from one cell to the next, it says so instead.
+export const characterAt = (page: Page, language: Language = "id"): Promise<string> =>
+  board(page, language).evaluate((element) => {
+    const all = [...element.querySelectorAll("img")];
+    const character = all.filter((one) => one.src.includes("/character-"));
+    const cells = all.filter((one) => !character.includes(one)).map((one) => one.parentElement);
+    const boxes = cells.map((one) => (one as Element).getBoundingClientRect());
+    const box = (character[0] as HTMLImageElement).getBoundingClientRect();
+    const left = Math.min(...boxes.map((one) => one.left));
+    const top = Math.min(...boxes.map((one) => one.top));
+    const side = boxes[0]?.width ?? 1;
+    const column = (box.left - left) / side;
+    const row = (box.top - top) / side;
+    const off = Math.abs(column - Math.round(column)) + Math.abs(row - Math.round(row));
+    const looks = /character-(north|east|south|west)-/.exec((character[0] as HTMLImageElement).src);
+    return off < 0.05 && character.length === 1
+      ? `${Math.round(column)},${Math.round(row)} ${looks?.[1]}`
+      : `between cells: ${column},${row}`;
+  });
+
 // The number of blocks and the longest program, as numerals.
 export const counter = (page: Page) => page.locator("main span[translate='no']", { hasText: "/" });
 

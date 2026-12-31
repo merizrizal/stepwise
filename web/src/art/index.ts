@@ -13,6 +13,7 @@ import type { BlockType } from "../play/program.ts";
 import {
   type EditorPictureName,
   type EditorRefusalText,
+  type HintName,
   type LevelRefusalPictureName,
   type LevelRefusalText,
   type PictureName,
@@ -163,6 +164,20 @@ export const resultPictures: Readonly<Record<ResultPictureName, string>> = {
   playAgain: new URL("./pictures/play-again.svg", import.meta.url).href,
 };
 
+// The hint of each failure in each pathway (GR-F1). Wall, edge, goal and mouse are those of the
+// board, so that a child knows them. Explorer's carries the meaning alone. All are drafts: the
+// final ones come with the content of the levels (GR-F4).
+export const hintPictures: Readonly<Record<HintName, string>> = {
+  explorer_hit_wall: new URL("./hints/explorer-hit-wall.svg", import.meta.url).href,
+  explorer_left_grid: new URL("./hints/explorer-left-grid.svg", import.meta.url).href,
+  explorer_ended_short: new URL("./hints/explorer-ended-short.svg", import.meta.url).href,
+  explorer_step_limit: new URL("./hints/explorer-step-limit.svg", import.meta.url).href,
+  builder_hit_wall: new URL("./hints/builder-hit-wall.svg", import.meta.url).href,
+  builder_left_grid: new URL("./hints/builder-left-grid.svg", import.meta.url).href,
+  builder_ended_short: new URL("./hints/builder-ended-short.svg", import.meta.url).href,
+  builder_step_limit: new URL("./hints/builder-step-limit.svg", import.meta.url).href,
+};
+
 // For a profile that cannot be read now, and for an avatar key that this version does not
 // know (WR-P4, WR-P6).
 export const neutralPicture = new URL("./neutral.svg", import.meta.url).href;
@@ -243,6 +258,7 @@ export const editorRefusalSigns = signsOf(
 );
 export const playbackSigns = signsOf(playbackPictures, translations.playbackPictures);
 export const resultSigns = signsOf(resultPictures, translations.resultPictures);
+export const hintSigns = signsOf(hintPictures, translations.hintPictures);
 
 // The sign beside each text of a refused level, by the name of the text (GR-C4).
 export const levelRefusalSigns: Readonly<Record<LevelRefusalText, Sign>> = {

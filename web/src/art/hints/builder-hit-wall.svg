@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none" stroke="#22304a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="2" y="2" width="44" height="44" rx="5" fill="#ffffff" stroke="#c3cad4" stroke-width="2"/>
+  <rect x="50" y="2" width="44" height="44" rx="5" fill="#f08a3c"/>
+  <path d="M50 17h44M50 31h44M72 2v15M61 17v14M83 17v14M72 31v15"/>
+  <rect x="2" y="50" width="44" height="44" rx="5" fill="#ffffff" stroke="#c3cad4" stroke-width="2"/>
+  <circle cx="24" cy="72" r="21" fill="#7cc48f" stroke-width="2"/>
+  <rect x="50" y="50" width="44" height="44" rx="5" fill="#ffffff" stroke="#c3cad4" stroke-width="2"/>
+  <path d="M24 72h48" stroke-width="6"/>
+  <path d="M72 34l2.9 8.1 7.7-3.7-3.7 7.7 8.1 2.9-8.1 2.9 3.7 7.7-7.7-3.7-2.9 8.1-2.9-8.1-7.7 3.7 3.7-7.7-8.1-2.9 8.1-2.9-3.7-7.7 7.7 3.7z" fill="#ffffff"/>
+  <path d="M72 84.3C72 89.6 77.3 87 79 90.5" stroke="#ffffff" stroke-width="7"/>
+  <circle cx="63.2" cy="76.4" r="5.7" stroke="#ffffff" stroke-width="7"/>
+  <circle cx="80.8" cy="76.4" r="5.7" stroke="#ffffff" stroke-width="7"/>
+  <path d="M72 54.4C73.8 59.7 81.7 66.7 81.7 75.5C81.7 80.8 77.3 84.3 72 84.3C66.7 84.3 62.3 80.8 62.3 75.5C62.3 66.7 70.2 59.7 72 54.4z" stroke="#ffffff" stroke-width="7"/>
+  <path d="M72 84.3C72 89.6 77.3 87 79 90.5"/>
+  <circle cx="63.2" cy="76.4" r="5.7" fill="#bcd9f5"/>
+  <circle cx="80.8" cy="76.4" r="5.7" fill="#bcd9f5"/>
+  <path d="M72 54.4C73.8 59.7 81.7 66.7 81.7 75.5C81.7 80.8 77.3 84.3 72 84.3C66.7 84.3 62.3 80.8 62.3 75.5C62.3 66.7 70.2 59.7 72 54.4z" fill="#1f5fa8"/>
+  <circle cx="68.9" cy="67.6" r="2.6" fill="#ffffff" stroke="none"/>
+  <circle cx="75.1" cy="67.6" r="2.6" fill="#ffffff" stroke="none"/>
+  <circle cx="68.9" cy="66.7" r="1.4" fill="#22304a" stroke="none"/>
+  <circle cx="75.1" cy="66.7" r="1.4" fill="#22304a" stroke="none"/>
+  <path d="M70.2 59.7L63.2 57M70.2 61.4L63.2 62.3M73.8 59.7L80.8 57M73.8 61.4L80.8 62.3" stroke-width="1.5"/>
+  <circle cx="72" cy="56.2" r="2.3" fill="#22304a" stroke="none"/>
+</svg>

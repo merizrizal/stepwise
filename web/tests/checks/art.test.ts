@@ -27,6 +27,8 @@ import {
   editorRefusalSigns,
   editorSigns,
   groundPictures,
+  hintPictures,
+  hintSigns,
   levelRefusalPictures,
   levelRefusalSigns,
   neutralPicture,
@@ -45,6 +47,7 @@ import {
   type EditorPictureName,
   type EditorRefusalText,
   type ErrorText,
+  type HintName,
   type LevelRefusalPictureName,
   type LevelRefusalText,
   type PictureName,
@@ -52,6 +55,7 @@ import {
   type ResultPictureName,
   translations,
 } from "../../src/translations.ts";
+import { listedPictures, listedWords } from "./placeholders.ts";
 
 const art = new URL("../../src/art/", import.meta.url);
 // The page icon belongs to index.html and is not in the index.
@@ -72,6 +76,8 @@ const pathOf = (address: string) => relative(fileURLToPath(art), fileURLToPath(a
 const fileName = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 // A block is named as the server names it, with "_", and an address holds no such sign.
 const blockFile = (block: string) => `blocks/${block.replaceAll("_", "-")}.svg`;
+// A hint is named by its pathway and the outcome of the server.
+const hintFile = (hint: string) => `hints/${hint.replaceAll("_", "-")}.svg`;
 const dottedCues = [1, 2, 3, 4, 5, 6];
 
 // The file that belongs to each picture, and the address that the index gives for it.
@@ -94,6 +100,10 @@ const wanted: [path: string, address: string][] = [
   }).map(([name, address]): [string, string] => [`pictures/${fileName(name)}.svg`, address]),
   ...Object.entries(blockPictures).map(([block, address]): [string, string] => [
     blockFile(block),
+    address,
+  ]),
+  ...Object.entries(hintPictures).map(([hint, address]): [string, string] => [
+    hintFile(hint),
     address,
   ]),
   ...dottedCues.map((mark): [string, string] => [`cues/${mark}.svg`, cueOf(mark).picture]),
@@ -130,9 +140,10 @@ test("art: every picture of the index has its file, and there is none too many",
   assert.equal(count("cues/"), 6);
   assert.equal(count("board/"), 8);
   assert.equal(count("blocks/"), 4);
+  assert.equal(count("hints/"), 8);
   const size = [...files.values()].reduce((sum, text) => sum + Buffer.byteLength(text), 0);
   t.diagnostic(
-    `pictures: ${files.size}; avatars 16, pathways 2, dotted cues 6, neutral 1, board 8, blocks 4, others ${count("pictures/")}; ${size} bytes`,
+    `pictures: ${files.size}; avatars 16, pathways 2, dotted cues 6, neutral 1, board 8, blocks 4, hints 8, others ${count("pictures/")}; ${size} bytes`,
   );
 });
 
@@ -207,6 +218,7 @@ test("art: a key without a picture is a type error", () => {
     Record<EditorRefusalText, string>,
     Record<PlaybackPictureName, string>,
     Record<ResultPictureName, string>,
+    Record<HintName, string>,
   ] = [
     avatarPictures,
     pathwayPictures,
@@ -217,8 +229,9 @@ test("art: a key without a picture is a type error", () => {
     editorRefusalPictures,
     playbackPictures,
     resultPictures,
+    hintPictures,
   ];
-  assert.equal(complete.length, 9);
+  assert.equal(complete.length, 10);
 
   const { fox: _, ...otherAvatars } = avatarPictures;
   // @ts-expect-error The fox is missing.
@@ -247,10 +260,14 @@ test("art: a key without a picture is a type error", () => {
   const { emptyStar: _________, ...otherResults } = resultPictures;
   // @ts-expect-error The picture of the empty star is missing.
   const results: Record<ResultPictureName, string> = otherResults;
+  const { explorer_step_limit: __________, ...otherHints } = hintPictures;
+  // @ts-expect-error Explorer's hint for too many steps is missing.
+  const hints: Record<HintName, string> = otherHints;
   assert.ok(!("fox" in avatars || "builder" in bothPathways || "play" in all));
   assert.ok(!("levelGone" in refusals));
   assert.ok(!("repeat" in blocks || "remove" in controls || "programFull" in answers));
   assert.ok(!("run" in playing || "emptyStar" in results));
+  assert.ok(!("explorer_step_limit" in hints));
 });
 
 test("art: a known avatar key gives its own picture, and any other the neutral one", () => {
@@ -486,6 +503,7 @@ const nameGroups = [
   [blockPictures, translations.blockNames],
   [playbackPictures, translations.playbackPictures],
   [resultPictures, translations.resultPictures],
+  [hintPictures, translations.hintPictures],
 ] as const;
 const pictureNames = {
   ...translations.pictures,
@@ -495,6 +513,7 @@ const pictureNames = {
   ...translations.blockNames,
   ...translations.playbackPictures,
   ...translations.resultPictures,
+  ...translations.hintPictures,
 };
 
 test("art: every picture has a short name of its own in both languages", (t) => {
@@ -552,6 +571,7 @@ type Shown =
   | BlockType
   | PlaybackPictureName
   | ResultPictureName
+  | HintName
   | "neutral"
   | Pathway;
 type Uses<Key extends string> = Readonly<Record<Key, readonly [Shown, ...Shown[]]>>;
@@ -657,6 +677,19 @@ const successes: Uses<ShownResult["star"]> = {
   none: ["success"],
 };
 
+// What a failure shows, by the pathway and the outcome (GR-F1). The name of the picture is what
+// Explorer hears, and Builder hears the sentence instead (GR-A8).
+const failureHints: Uses<HintName> = {
+  explorer_hit_wall: ["explorer_hit_wall"],
+  explorer_left_grid: ["explorer_left_grid"],
+  explorer_ended_short: ["explorer_ended_short"],
+  explorer_step_limit: ["explorer_step_limit"],
+  builder_hit_wall: ["builder_hit_wall"],
+  builder_left_grid: ["builder_left_grid"],
+  builder_ended_short: ["builder_ended_short"],
+  builder_step_limit: ["builder_step_limit"],
+};
+
 // Offered after a success beside playing again (GR-S4).
 const afterSuccess: Uses<"the next level"> = { "the next level": ["nextLevel"] };
 
@@ -696,6 +729,27 @@ const onScreens: Readonly<Record<ScreenName, Uses<string>>> = {
     "the count of a chosen repeat": ["fewer", "more"],
     "a tap that the level refuses": ["programFull", "noRepeatHere"],
     "a kept program that was dropped": ["levelChanged"],
+    "running the program": ["run"],
+    "a run that waits for its answer": ["waiting"],
+    "holding a playback and going on": ["pause", "goOn"],
+    "to the start and to the end": ["backToStart", "skip"],
+    "a success": ["success"],
+    "the star of a success": ["star", "emptyStar"],
+    "the ways on beside a success": ["playAgain", "nextLevel"],
+    "the list of the levels that is read after it": ["waiting"],
+    "the hint of a failure": [
+      "explorer_hit_wall",
+      "explorer_left_grid",
+      "explorer_ended_short",
+      "explorer_step_limit",
+      "builder_hit_wall",
+      "builder_left_grid",
+      "builder_ended_short",
+      "builder_step_limit",
+    ],
+    "a limit of runs": ["later"],
+    "a run that gave nothing to play": ["generalError"],
+    "a run that the level refuses": ["levelChanged", "levelGone", "levelLocked"],
     back: ["back"],
   },
   settings: {
@@ -730,7 +784,7 @@ test("art: each action and message of every screen has a picture", (t) => {
   const tables = [
     ...[cardStates, notSent, failures, lostAnswers, codeNotices, removals, levelStates],
     ...[blocks, editorControls, editorMessages],
-    ...[playControls, successes, afterSuccess],
+    ...[playControls, successes, afterSuccess, failureHints],
     ...Object.values(onScreens),
   ];
   const used = new Set(tables.flatMap((uses) => Object.values(uses).flat()));
@@ -827,6 +881,85 @@ test("art: back to the start and skip to the end are made of different shapes", 
   const [back, skip] = [shapesOf("back-to-start"), shapesOf("skip")];
   assert.ok(back.length > 0 && skip.length > 0);
   assert.notDeepEqual(back, skip);
+});
+
+// The four ways in which a run does not reach the goal (FR-09).
+const failureNames = ["hit_wall", "left_grid", "ended_short", "step_limit"];
+
+// GR-F1, GR-F5: a hint of its own for each failure and pathway.
+test("art: each of the eight hints has its own drawing, name and sentence", () => {
+  const parts = Object.entries(hintSigns);
+  assert.deepEqual(
+    parts.map(([hint]) => hint).sort(),
+    pathways.flatMap((pathway) => failureNames.map((one) => `${pathway}_${one}`)).sort(),
+  );
+  assert.equal(parts.length, 8);
+  for (const [hint, sign] of parts) {
+    assert.equal(pathOf(sign.picture), hintFile(hint), hint);
+    assert.deepEqual(sign.name, pictureNames[hint as keyof typeof pictureNames], hint);
+  }
+  const drawings = new Map(parts.map(([hint]) => [hint, files.get(hintFile(hint)) ?? ""]));
+  assert.ok([...drawings.values()].every((svg) => svg !== ""));
+  assert.deepEqual(equalDrawings(drawings), []);
+  assert.deepEqual(Object.keys(translations.hintTexts), failureNames);
+  for (const language of languages) {
+    assert.equal(new Set(parts.map(([, sign]) => sign.name[language])).size, 8);
+    const sentences = Object.values(translations.hintTexts).map((text) => text[language]);
+    assert.equal(new Set(sentences).size, 4);
+    for (const sentence of sentences) {
+      // One sentence, and a short one.
+      assert.match(sentence, /^\p{Lu}[^.!?]*[.!?]$/u);
+      assert.ok(sentence.length <= 70, sentence);
+    }
+  }
+});
+
+// A hint helps to try again. It does not say that a block, the program or the child is wrong.
+// This guards against the plain ways to say so; whether a text fits is for a person to read.
+test("art: no hint calls a block, the program or the child wrong", () => {
+  const blame = /\b(?:ke)?salah|\b(?:keliru|gagal|galat|error|wrong|mistake|incorrect|bad|fail)/i;
+  for (const sentence of [
+    "Bloknya salah",
+    "Ada kesalahan",
+    "Programmu keliru",
+    "Kamu gagal",
+    "That block is wrong",
+    "You made a mistake",
+    "Your program failed",
+  ]) {
+    assert.match(sentence, blame);
+  }
+  const texts = [
+    ...Object.values(translations.hintPictures),
+    ...Object.values(translations.hintTexts),
+  ];
+  assert.equal(texts.length, 8 + 4);
+  for (const text of texts) {
+    for (const language of languages) {
+      assert.doesNotMatch(text[language], blame);
+    }
+  }
+});
+
+test("art: a way that ends short and too many steps speak of the way and the whole program", () => {
+  const { ended_short, step_limit } = translations.hintTexts;
+  assert.match(ended_short.id, /\bjalan\b/i);
+  assert.match(ended_short.en, /\bway\b/i);
+  assert.match(step_limit.id, /\bseluruh programmu\b/i);
+  assert.match(step_limit.en, /\bwhole program\b/i);
+});
+
+// GR-F4: the hints are drafts. Their final version comes with the content of the levels, so an
+// entry that says no more than "approved" is not enough until then.
+test("art: every drawing and group of words of the hints waits as a draft", () => {
+  const drafts = [
+    ...listedPictures.filter(({ subject }) => subject.startsWith("src/art/hints/")),
+    ...listedWords.filter(({ subject }) => subject.startsWith("hint")),
+  ];
+  assert.equal(drafts.length, 8 + 2);
+  for (const { subject, waitsFor = "" } of drafts) {
+    assert.match(waitsFor, /\bfinal\b.*\bcontent of the levels\b/, subject);
+  }
 });
 
 // The words of a success are about this run alone (GR-S3). This guards against the plain

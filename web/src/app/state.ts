@@ -10,8 +10,10 @@ import { type Sign, signs } from "../art/index.ts";
 import type { Pathway } from "../keys.ts";
 import { keptPrograms } from "../play/kept-programs.ts";
 import { type LevelReading, levelReading } from "../play/level-reading.ts";
-import { type PlaySession, playSession } from "../play/play-session.ts";
-import type { ProgramRuns } from "../play/running.ts";
+import { type NextLevel, nextLevel } from "../play/next-level.ts";
+import { type PlaySession, playSession, type RunNotice } from "../play/play-session.ts";
+import { programRuns, type RunAction } from "../play/running.ts";
+import { noticeMessage } from "../screens/play-view.ts";
 import {
   type GuardedList,
   type GuardedStorage,
@@ -52,7 +54,7 @@ import { type RunningActions, runningActions } from "./ownership.ts";
 import { type CodeAction, type RecoveryCodes, recoveryCodes } from "./recovery-code.ts";
 import { type ProfileRemoving, profileRemoving, type RemovingAction } from "./removing.ts";
 
-export type AppAction = AddingAction | LanguageAction | CodeAction | RemovingAction;
+export type AppAction = AddingAction | LanguageAction | CodeAction | RemovingAction | RunAction;
 
 // What a component can follow: it asks again whenever the listener is told.
 export interface Changing {
@@ -140,6 +142,8 @@ export interface AppState {
   readonly level: LevelReading;
   // What the child does with that level. The play screen shows this.
   readonly play: PlaySession;
+  // The level that follows the solved one, for the ways on beside a success.
+  readonly next: NextLevel;
   // Whether an action runs that concerns the screen that is shown, a wait for a lock
   // included (WR-C6, WR-C8).
   readonly waiting: Changing & { isShown(): boolean };
@@ -161,14 +165,9 @@ const waitingScreens: Readonly<Record<AppAction, readonly ScreenName[]>> = {
   language: ["settings"],
   "new-code": ["show-code"],
   removing: ["deletion", "card-removal"],
-};
-
-// Run is not part of the app, so no way leads to a run. This stands where the play session asks
-// for runs: it is never busy, sends nothing and never changes.
-const noRuns: ProgramRuns = {
-  run: () => Promise.resolve({ result: { kind: "not-sent", reason: "waiting" }, here: true }),
-  isBusy: () => false,
-  onChange: () => () => undefined,
+  // Also on a later visit, while the run of an earlier one has not ended (GR-R6). The wait after a
+  // limit is no action, and Run alone shows that (GR-R5).
+  run: ["level"],
 };
 
 export function appState(browser: PageWindow, client: ApiClient): AppState {
@@ -222,8 +221,17 @@ export function appState(browser: PageWindow, client: ApiClient): AppState {
   // The unfinished programs of the open player, which a reading of their level compares with it.
   const kept = keptPrograms(screens);
   const level = levelReading({ client, screens, place, kept, markUnknown: cards.markUnknown });
+  // One run at a time for each player, and one wait of the page after a limit (GR-R1, GR-R5).
+  const runs = programRuns({
+    ...{ client, screens, actions, kept },
+    ...{ markUnknown: cards.markUnknown, clock: browser },
+  });
   // It keeps what a child builds where the reading of the level finds it again.
-  const play = playSession({ screens, reading: level, runs: noRuns, kept, clock: browser });
+  const play = playSession({ screens, reading: level, runs, kept, clock: browser });
+  const next = nextLevel({ client, screens, markUnknown: cards.markUnknown });
+  followSuccess(play, next);
+  const messageArea = messages(screens);
+  sayNotices(play, screens, messageArea);
 
   // Each reads once for each visit of its screen, however often it is asked.
   function readShown(): void {
@@ -254,8 +262,8 @@ export function appState(browser: PageWindow, client: ApiClient): AppState {
     ...{ screens, actions, language, list, guarded, cards, languages },
     ...{ codes, input, adding, removing },
     shownList: shownList(list, [guarded, cards, actions, screens]),
-    messages: messages(screens),
-    ...{ place, map, level, play },
+    messages: messageArea,
+    ...{ place, map, level, play, next },
     waiting: {
       isShown() {
         const { screen, profile } = screens.shown();
@@ -398,6 +406,50 @@ function openPlace(screens: ScreenNavigation): OpenPlace {
       }
     },
   };
+}
+
+// Has the level list read when a success is shown, once for each success, and takes that reading
+// away with the success: at the first change, at a new run and at "play again" (GR-S4, GR-S7). The
+// session does not tell these from back to start, which only hides the success. There its playback
+// is still there, so that skip has something to do. To be called before anything draws from the
+// session, so that the list is asked for when the success is drawn.
+function followSuccess(play: PlaySession, next: NextLevel): void {
+  play.onChange(() => {
+    const state = play.state();
+    if (state.kind !== "level") {
+      return;
+    }
+    if (state.result?.outcome === "reached_goal") {
+      next.readNext(state.result, state.level);
+    } else if (!state.controls.skip) {
+      next.takeAway();
+    }
+  });
+}
+
+// Says in the message area why the run that was tapped gave nothing to play, and takes that message
+// away with its reason: with the next tap on Run, and with the wait after a limit (GR-R4, GR-R5,
+// DA-14). The session gives a reason only to the visit of the run (WR-C8). Each time it comes, the
+// message is put in anew, so that a screen reader says the same one again.
+function sayNotices(play: PlaySession, screens: ScreenNavigation, messages: Messages): void {
+  let noted: RunNotice | undefined;
+  let said: Message | undefined;
+  play.onChange(() => {
+    const state = play.state();
+    const notice = state.kind === "level" ? state.notice : undefined;
+    if (notice === noted) {
+      return;
+    }
+    noted = notice;
+    // Only the message of the run is taken away, and no other one.
+    if (said !== undefined && messages.shown() === said) {
+      messages.hide();
+    }
+    said = notice === undefined ? undefined : noticeMessage(notice);
+    if (said !== undefined) {
+      messages.show(screens.shown(), said);
+    }
+  });
 }
 
 // The rest are the decisions and values of the frame that a component cannot hold,

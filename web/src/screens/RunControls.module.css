@@ -1,0 +1,6 @@
+/* One row below the board. */
+.controls {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}

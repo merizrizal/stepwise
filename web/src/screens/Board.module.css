@@ -12,16 +12,201 @@
   -webkit-touch-callout: none;
 }
 
+.grid {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+/* How many cells stand in a row and in a column. */
+.of5 {
+  --size: 5;
+}
+
+.of6 {
+  --size: 6;
+}
+
+.of7 {
+  --size: 7;
+}
+
+.of8 {
+  --size: 8;
+}
+
 .row {
   display: flex;
   align-items: flex-start;
 }
 
-/* As high as wide, however many stand in a row. The drawings of one cell lie on one another. */
+/* As high as wide, however many stand in a row. */
 .cell {
   position: relative;
-  flex: 1;
+  flex: none;
+  width: calc(100% / var(--size));
   aspect-ratio: 1;
+}
+
+/* As large as a cell, above the grid. It stands where its column and its row say, in steps of its
+   own side, which is exactly where the cell of that place is. */
+.character {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(100% / var(--size));
+  aspect-ratio: 1;
+  pointer-events: none;
+  transform: translate(calc(var(--x) * 100%), calc(var(--y) * 100%));
+}
+
+.x0 {
+  --x: 0;
+}
+
+.x1 {
+  --x: 1;
+}
+
+.x2 {
+  --x: 2;
+}
+
+.x3 {
+  --x: 3;
+}
+
+.x4 {
+  --x: 4;
+}
+
+.x5 {
+  --x: 5;
+}
+
+.x6 {
+  --x: 6;
+}
+
+.x7 {
+  --x: 7;
+}
+
+.y0 {
+  --y: 0;
+}
+
+.y1 {
+  --y: 1;
+}
+
+.y2 {
+  --y: 2;
+}
+
+.y3 {
+  --y: 3;
+}
+
+.y4 {
+  --y: 4;
+}
+
+.y5 {
+  --y: 5;
+}
+
+.y6 {
+  --y: 6;
+}
+
+.y7 {
+  --y: 7;
+}
+
+/* It tried to go where it cannot, and stays in its cell: a bar at the side of the cell that it ran
+   against, which is there also without any movement. */
+.bumping::after {
+  position: absolute;
+  border-radius: 4px;
+  background: var(--ink);
+  content: "";
+}
+
+.north::after {
+  top: 0;
+  right: 20%;
+  left: 20%;
+  height: 8%;
+}
+
+.east::after {
+  top: 20%;
+  right: 0;
+  bottom: 20%;
+  width: 8%;
+}
+
+.south::after {
+  right: 20%;
+  bottom: 0;
+  left: 20%;
+  height: 8%;
+}
+
+.west::after {
+  top: 20%;
+  bottom: 20%;
+  left: 0;
+  width: 8%;
+}
+
+/* The movement is decoration: nothing waits for its end, and it is left out where less motion is
+   asked for (GR-A7). A step takes longer than it. */
+@media (prefers-reduced-motion: no-preference) {
+  .sliding {
+    transition: transform 300ms linear;
+  }
+
+  .bumping.north > .drawing {
+    animation: push-north 360ms ease-in-out;
+  }
+
+  .bumping.east > .drawing {
+    animation: push-east 360ms ease-in-out;
+  }
+
+  .bumping.south > .drawing {
+    animation: push-south 360ms ease-in-out;
+  }
+
+  .bumping.west > .drawing {
+    animation: push-west 360ms ease-in-out;
+  }
+}
+
+@keyframes push-north {
+  50% {
+    transform: translateY(-30%);
+  }
+}
+
+@keyframes push-east {
+  50% {
+    transform: translateX(30%);
+  }
+}
+
+@keyframes push-south {
+  50% {
+    transform: translateY(30%);
+  }
+}
+
+@keyframes push-west {
+  50% {
+    transform: translateX(-30%);
+  }
 }
 
 .drawing {

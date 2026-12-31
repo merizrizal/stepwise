@@ -31,7 +31,7 @@ import { countRows } from "./support/rows.ts";
 import { test as base, expect, type StepwiseServer, startServer } from "./support/server.ts";
 import { refuseLists } from "./support/storage.ts";
 import { type Recorder, withoutOrigin } from "./support/test.ts";
-import { buttonNames } from "./support/visit-screens.ts";
+import { buttonNames, runNames } from "./support/visit-screens.ts";
 
 const players = "/api/v1/players";
 const me = `${players}/me`;
@@ -617,6 +617,7 @@ for (const way of ["mouse", "touch", "keyboard"] as const) {
             .poll(() => buttonNames(page))
             .toEqual([
               names.back.id,
+              ...runNames("id"),
               ...[blockNames.move, blockNames.turn_left, blockNames.turn_right].map(({ id }) => id),
               editorPictures.placeBack.id,
               editorPictures.placeOn.id,

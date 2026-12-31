@@ -17,6 +17,7 @@
 // understands the pictures.
 
 import type { BrowserContext, Locator, Page, Route } from "@playwright/test";
+import type { RunOutcome } from "../src/api/play-answers.ts";
 import { codeKeys } from "../src/app/code-input.ts";
 import { type ScreenName, screenNames } from "../src/app/navigation.ts";
 import { cueSign } from "../src/art/index.ts";
@@ -66,7 +67,12 @@ import {
   programBlocks,
   programOnPage,
   type Recipe,
+  type RunControlName,
   recipes,
+  resultArea,
+  runControl,
+  runName,
+  runNames,
 } from "./support/visit-screens.ts";
 
 const sizes = [
@@ -384,12 +390,23 @@ const placeName = (language: Language) => translations.editorPictures.place[lang
 const blockNames = (language: Language, blocks: readonly BlockType[]) =>
   blocks.map((block) => translations.blockNames[block][language]);
 
-// The controls of a level with its editor, in the order of the page: the way back, the palette,
-// what moves the place, what a chosen block or a chosen repeat has, and the blocks of the program.
+// The controls of a level with its editor, in the order of the page: the way back, the four of a
+// run, beside a success its ways on, the palette, what moves the place, what a chosen block or a chosen repeat has, and the blocks
+// of the program. While a playback is held, the second of the four goes on.
 function editorControls(
   language: Language,
   palette: readonly BlockType[],
-  { chosen, program = [] }: { chosen?: "block" | "repeat"; program?: readonly string[] } = {},
+  {
+    chosen,
+    program = [],
+    isHeld = false,
+    ways = [],
+  }: {
+    chosen?: "block" | "repeat";
+    program?: readonly string[];
+    isHeld?: boolean;
+    ways?: readonly string[];
+  } = {},
 ): string[] {
   const { placeBack, placeOn, remove, moveEarlier, moveLater, moveIn, moveOut, fewer, more } =
     translations.editorPictures;
@@ -400,8 +417,14 @@ function editorControls(
     ...(chosen === undefined ? [] : ofBlock),
     ...(chosen === "repeat" ? [fewer, more] : []),
   ];
+  const run = runNames(language);
+  if (isHeld) {
+    run[1] = runName("goOn", language);
+  }
   return [
     ...back(language),
+    ...run,
+    ...ways,
     ...blockNames(language, palette),
     ...signs.map((one) => one[language]),
     ...program,
@@ -559,6 +582,263 @@ function editorStates(pathway: Pathway): readonly State[] {
       },
     },
   ];
+}
+
+const anyRun = "/api/v1/runs";
+const { resultPictures } = translations;
+
+const paletteOf = (pathway: Pathway): readonly BlockType[] =>
+  pathway === "builder" ? ["move", "turn_right"] : turning;
+
+// Answers each run with an answer of this test: the server does not judge it.
+const answerRuns = (page: Page, status: number, json: object, headers?: Record<string, string>) =>
+  page.route(`**${anyRun}`, (route) =>
+    route.fulfill({ status, json, ...(headers === undefined ? {} : { headers }) }),
+  );
+
+// A trace of turns on the start, which names the first block of the program: long enough to stay in
+// its playback for as long as a state is measured.
+function turnsOnTheSpot(pathway: Pathway, outcome: RunOutcome, count: number) {
+  const level =
+    pathway === "builder" ? builderFew.contents[0] : testLevels.wallsAndTurns.contents[0];
+  const { x, y, direction } = level.start;
+  const steps = Array.from({ length: count }, (_, at) => ({
+    ...{ step: at + 1, block: [0], event: "turned_left" },
+    ...{ position: { x, y }, direction },
+  }));
+  return { outcome, star: false, block_count: 1, steps };
+}
+
+// The first level of a pathway with these blocks in its program. What then stands on the page.
+async function openBuilt(scene: Scene, pathway: Pathway, ...blocks: BlockType[]) {
+  const parts = await openLevelAt(scene, pathway, 1);
+  await addBlocks(scene, ...blocks);
+  const { language } = scene;
+  const shown = (
+    more: { isHeld?: boolean; texts?: readonly string[]; pictures?: readonly string[] } = {},
+  ) =>
+    levelShows(scene, parts.made[0], 1, {
+      boards: 1,
+      controls: editorControls(language, paletteOf(pathway), {
+        program: blockNames(language, blocks),
+        isHeld: more.isHeld ?? false,
+      }),
+      texts: more.texts ?? [],
+      pictures: [placeName(language), ...(more.pictures ?? [])],
+      ...(pathway === "builder" ? { code: codeOf(blocks) } : {}),
+    });
+  return { ...parts, shown };
+}
+
+const codeOf = (blocks: readonly BlockType[]) => blocks.map((block) => `${block}()`).join(" ");
+
+const running = (page: Page, language: Language) =>
+  expect(runControl(page, "pause", language)).toHaveAttribute("aria-disabled", "false");
+
+// Before a result: while a run is answered, played and held.
+function runStates(pathway: Pathway): readonly State[] {
+  return [
+    {
+      name: `a run that waits for its answer, ${pathway}`,
+      async set(scene) {
+        const { page, language } = scene;
+        const { shown } = await openBuilt(scene, pathway, "move");
+        const held = await holdAnswers(page, anyRun, "POST");
+        await runControl(page, "run", language).click();
+        await expect.poll(held.count).toBe(1);
+        return shown({ pictures: [sign("waiting", language)] });
+      },
+    },
+    {
+      name: `a playback that runs, ${pathway} (replaced answer)`,
+      async set(scene) {
+        const { page, language } = scene;
+        const { shown } = await openBuilt(scene, pathway, "move");
+        await answerRuns(page, 200, turnsOnTheSpot(pathway, "step_limit", 200));
+        await runControl(page, "run", language).click();
+        await running(page, language);
+        return shown();
+      },
+    },
+    {
+      name: `a playback that is held, ${pathway} (replaced answer)`,
+      async set(scene) {
+        const { page, language } = scene;
+        const { shown } = await openBuilt(scene, pathway, "move");
+        await answerRuns(page, 200, turnsOnTheSpot(pathway, "step_limit", 200));
+        await runControl(page, "run", language).click();
+        await running(page, language);
+        await runControl(page, "pause", language).click();
+        return shown({ isHeld: true });
+      },
+    },
+  ];
+}
+
+// The programs that end in each way on the first level of each pathway, which the server judges.
+// The step limit needs more blocks than these levels take, so its answer is one of this test.
+const endings: Readonly<Record<Pathway, Readonly<Record<RunOutcome, readonly BlockType[]>>>> = {
+  explorer: {
+    reached_goal: ["move", "move", "turn_right", "move", "move", "turn_left", "move", "move"],
+    hit_wall: ["move", "move", "move"],
+    left_grid: ["turn_left", "move"],
+    ended_short: ["move", "move"],
+    step_limit: ["move"],
+  },
+  builder: {
+    reached_goal: ["move", "move", "turn_right", "turn_right", "turn_right", "move", "move"],
+    hit_wall: ["move", "turn_right", "turn_right", "turn_right", "move"],
+    left_grid: ["turn_right", "move", "move"],
+    ended_short: ["move", "turn_right"],
+    step_limit: ["move"],
+  },
+};
+
+// Each failure of each pathway, after its last step was skipped to.
+function resultStates(pathway: Pathway): readonly State[] {
+  const outcomes = (Object.keys(endings[pathway]) as RunOutcome[]).filter(
+    (outcome) => outcome !== "reached_goal",
+  );
+  return outcomes.map((outcome): State => {
+    const isReplaced = outcome === "step_limit";
+    return {
+      name: `the result ${outcome}, ${pathway}${isReplaced ? " (replaced answer)" : ""}`,
+      async set(scene) {
+        const { page, language } = scene;
+        const { shown } = await openBuilt(scene, pathway, ...endings[pathway][outcome]);
+        if (isReplaced) {
+          await answerRuns(page, 200, turnsOnTheSpot(pathway, outcome, 200));
+        }
+        await runControl(page, "run", language).click();
+        await running(page, language);
+        await runControl(page, "skip", language).click();
+        await expect(resultArea(page).locator("img")).toHaveCount(1);
+        const name = translations.hintPictures[`${pathway}_${outcome as Failure}`];
+        const words = translations.hintTexts[outcome as Failure];
+        return shown(
+          pathway === "builder" ? { texts: [words[language]] } : { pictures: [name[language]] },
+        );
+      },
+    };
+  });
+}
+
+type Failure = Exclude<RunOutcome, "reached_goal">;
+
+const wayOn = (page: Page, name: "playAgain" | "nextLevel", language: Language) =>
+  page.getByRole("button", { name: translations.resultPictures[name][language], exact: true });
+const levelLists = (pathway: Pathway) => `**/api/v1/pathways/${pathway}/levels`;
+
+interface Success {
+  readonly program?: readonly BlockType[];
+  readonly position?: number;
+  readonly star?: "earned" | "empty" | "none";
+  // What becomes of the reading of the list after the success.
+  readonly list?: "given" | "held" | "lost";
+}
+
+// The success on a level, with its star and the ways on beside it.
+function successState(
+  pathway: Pathway,
+  what: string,
+  { program = endings[pathway].reached_goal, position = 1, ...rest }: Success = {},
+): State {
+  const { star = "earned", list = "given" } = rest;
+  const isReplaced = list === "lost";
+  return {
+    name: `a success ${what}, ${pathway}${isReplaced ? " (replaced answer)" : ""}`,
+    async set(scene) {
+      const { page, language } = scene;
+      const parts = await openLevelAt(scene, pathway, position);
+      await addBlocks(scene, ...program);
+      if (list === "held") {
+        await holdAnswers(page, levelLists(pathway), "GET");
+      } else if (list === "lost") {
+        await page.route(levelLists(pathway), (route) => route.fulfill({ status: 500 }));
+      }
+      await runControl(page, "run", language).click();
+      await running(page, language);
+      await runControl(page, "skip", language).click();
+      await expect(resultArea(page).locator("img")).toHaveCount(star === "none" ? 1 : 2);
+      // The waiting sign in the place of the next level, until the list has come.
+      await expect(
+        page.getByRole("img", { name: sign("waiting", language), exact: true }),
+      ).toHaveCount(list === "held" ? 1 : 0);
+      await expect(wayOn(page, "nextLevel", language)).toHaveCount(list === "given" ? 1 : 0);
+      const ways = ["playAgain", ...(list === "given" ? (["nextLevel"] as const) : [])] as const;
+      const starName = { earned: translations.pictures.star, empty: resultPictures.emptyStar };
+      return levelShows(scene, parts.made[0], position, {
+        boards: 1,
+        controls: editorControls(language, paletteOf(pathway), {
+          program: blockNames(language, program),
+          ways: ways.map((name) => resultPictures[name][language]),
+        }),
+        texts: pathway === "builder" ? [translations.successTexts.reachedGoal[language]] : [],
+        pictures: [
+          placeName(language),
+          ...(pathway === "builder" ? [] : [resultPictures.success[language]]),
+          ...(star === "none" ? [] : [starName[star][language]]),
+          ...(list === "held" ? [sign("waiting", language)] : []),
+        ],
+        ...(pathway === "builder" ? { code: codeOf(program) } : {}),
+      });
+    },
+  };
+}
+
+// With and without the next level, and on the youngest pathway with each kind of star.
+function successStates(pathway: Pathway): readonly State[] {
+  const longer: readonly BlockType[] = [
+    "turn_left",
+    "turn_right",
+    ...endings.explorer.reached_goal,
+  ];
+  const [{ way }] = testLevels.noStarTarget.contents as readonly [LevelContent];
+  return [
+    successState(pathway, "with a star"),
+    successState(pathway, "while the list of the levels is read", { list: "held" }),
+    successState(pathway, "without a next level", { list: "lost" }),
+    ...(pathway === "explorer"
+      ? [
+          successState(pathway, "with an empty star", { program: longer, star: "empty" }),
+          successState(pathway, "on a level without a star target", {
+            position: 3,
+            program: way.map(({ type }) => type),
+            star: "none",
+          }),
+        ]
+      : []),
+  ];
+}
+
+// Each reason why a run gave nothing to play, in the message area. The answers are of this test.
+function noticeStates(pathway: Pathway): readonly State[] {
+  const { errors, levelRefusals } = translations;
+  const refusals = [
+    ["the limit of runs", 429, "rate_limited", errors.rateLimited],
+    ["a level of an older version", 409, "level_version_outdated", levelRefusals.levelChanged],
+    ["a run of a level that is gone", 404, "unknown_level", levelRefusals.levelGone],
+    ["a run of a level that is locked", 403, "level_locked", levelRefusals.levelLocked],
+    ["a run that failed", 500, "internal_error", errors.general],
+  ] as const;
+  return refusals.map(([name, status, code, text]): State => {
+    return {
+      name: `${name}, ${pathway} (replaced answer)`,
+      async set(scene) {
+        const { page, language } = scene;
+        const { shown } = await openBuilt(scene, pathway, "move");
+        await answerRuns(
+          page,
+          status,
+          { error: { code, ...(status === 429 ? { limit: "run_player" } : {}) } },
+          status === 429 ? { "Retry-After": "600" } : undefined,
+        );
+        await runControl(page, "run", language).click();
+        await expect(page.getByRole("status").nth(1)).not.toBeEmpty();
+        return shown({ texts: [text[language]] });
+      },
+    };
+  });
 }
 
 function settingsShows(language: Language, more: readonly string[] = []): string[] {
@@ -1459,14 +1739,23 @@ const isFocusInScreen = (page: Page) =>
 const statePlans: Partial<Record<ScreenName, TreePlan>> = { map: mapPlan, level: levelPlan };
 
 // What is measured together: the states of each screen, and apart from them those that a program
-// brings to the play screen, which in one test would come close to its time limit.
+// and a run bring to the play screen, which in one test would come close to its time limit.
+const ofLevel = [
+  ["program", editorStates],
+  ["run", runStates],
+  ["result", resultStates],
+  ["success", successStates],
+  ["message", noticeStates],
+] as const;
 const measured = [
   ...screenNames.map((screen) => ({ screen, what: screen as string, list: states[screen] })),
-  ...pathways.map((pathway) => ({
-    screen: "level" as const,
-    what: `level with a program of the ${pathway} pathway`,
-    list: editorStates(pathway),
-  })),
+  ...ofLevel.flatMap(([what, list]) =>
+    pathways.map((pathway) => ({
+      screen: "level" as const,
+      what: `level with a ${what} of the ${pathway} pathway`,
+      list: list(pathway),
+    })),
+  ),
 ];
 
 for (const { screen, what, list } of measured) {
@@ -1594,6 +1883,96 @@ async function openFirstLevel(scene: Scene, pathway: Pathway): Promise<void> {
   await arrive(scene, "map", { pathway });
   await levels(scene.page).first().click();
   await expect(board(scene.page, scene.language)).toBeVisible();
+}
+
+// "Play again", then Run and skip to the success again, and the next level, each by one tap, on one
+// page: the server makes only so many players for one test. It judges both runs.
+function successAction(pathway: Pathway): Action {
+  return {
+    name: `the ways on after a success, ${pathway}`,
+    async set(scene) {
+      const { page, language } = scene;
+      const { length } = endings[pathway].reached_goal;
+      await openFirstLevel(scene, pathway);
+      for (const block of endings[pathway].reached_goal) {
+        await paletteBlock(page, block, language).click();
+      }
+      await runControl(page, "run", language).click();
+      await running(page, language);
+      await runControl(page, "skip", language).click();
+      await expect(resultArea(page)).toBeFocused();
+      return [
+        {
+          target: wayOn(page, "playAgain", language),
+          async check() {
+            await expect(resultArea(page)).toBeEmpty();
+            await expect(wayOn(page, "playAgain", language)).toHaveCount(0);
+            // The control went with the tap, so the focus is on Run, and the program stays.
+            await expect(runControl(page, "run", language)).toBeFocused();
+            await expect(programBlocks(page)).toHaveCount(length);
+          },
+        },
+        { target: runControl(page, "run", language), check: () => running(page, language) },
+        {
+          target: runControl(page, "skip", language),
+          check: () => expect(resultArea(page)).toBeFocused(),
+        },
+        {
+          target: wayOn(page, "nextLevel", language),
+          async check() {
+            await expect(page.locator("main p[translate='no']")).toHaveText("2");
+            await expect(board(page, language)).toBeVisible();
+            await expect(programBlocks(page)).toHaveCount(0);
+            await expect(resultArea(page)).toBeEmpty();
+            await expect(page.getByRole("main")).toBeFocused();
+          },
+        },
+      ];
+    },
+  };
+}
+
+// Run, pause, go on, back to start and skip, each by one tap, on one playback of one pathway.
+function runAction(pathway: Pathway): Action {
+  return {
+    name: `the controls of a run, ${pathway} (replaced answer)`,
+    async set(scene) {
+      const { page, language } = scene;
+      await openFirstLevel(scene, pathway);
+      await paletteBlock(page, "move", language).click();
+      await answerRuns(page, 200, turnsOnTheSpot(pathway, "step_limit", 200));
+      const of = (name: RunControlName) => runControl(page, name, language);
+      const rests = (name: RunControlName, isResting: boolean) =>
+        expect(of(name)).toHaveAttribute("aria-disabled", String(isResting));
+      const tap = (name: RunControlName, check: () => Promise<void>) => ({
+        target: of(name),
+        check,
+      });
+      return [
+        tap("run", async () => {
+          await rests("pause", false);
+          await rests("run", true);
+          await expect(of("run")).toBeFocused();
+        }),
+        tap("pause", async () => {
+          await expect(of("goOn")).toBeFocused();
+        }),
+        tap("goOn", async () => {
+          await expect(of("pause")).toBeFocused();
+        }),
+        tap("backToStart", async () => {
+          await rests("backToStart", true);
+          await expect(of("backToStart")).toBeFocused();
+        }),
+        tap("skip", async () => {
+          await expect(resultArea(page).locator("img")).toHaveCount(1);
+          await rests("run", false);
+          // The result takes the focus from the control that brought it (GR-T5).
+          await expect(resultArea(page)).toBeFocused();
+        }),
+      ];
+    },
+  };
 }
 
 // What the editor does with a tap, for one pathway.
@@ -2010,6 +2389,8 @@ const actions: Readonly<Record<ScreenName, readonly Action[]>> = {
   level: [
     leads("back", "level", the("back"), "map"),
     ...pathways.flatMap(editorActions),
+    ...pathways.map(runAction),
+    ...pathways.map(successAction),
     {
       name: "try again, after a reading of the level that failed (replaced answer)",
       async set(scene) {
@@ -3002,6 +3383,73 @@ test.describe(() => {
       const atTwo = await still(controlOf("fewer"), "resting");
       await controlOf("more").click();
       await differ("fewer", [atTwo, await still(controlOf("fewer"), "not resting")]);
+    });
+  });
+
+  test("every screen: the running block of a program differs from the chosen one and from the others, and a control of a run that rests from a ready one, in pictures without colour (replaced answer)", async ({
+    context,
+    server,
+    recorder,
+  }) => {
+    const language = "id";
+    await onNewPage(context, recorder, async (page) => {
+      await page.setViewportSize(laptop);
+      await withoutColour(page);
+      const scene: Scene = { page, server, recorder, language };
+      await openLevelAt(scene, "explorer", 1);
+      await addBlocks(scene, "move", "move", "move");
+      // The blocks and what stands around them, which the pointer of the running one does.
+      const around = async (at: number) => {
+        const part = programBlocks(page).nth(at);
+        await part.blur();
+        await page.mouse.move(0, 0);
+        const box = await part.boundingBox();
+        expect(box).not.toBeNull();
+        const { x, y, width, height } = box as NonNullable<typeof box>;
+        const clip = { x: x - 20, y: y - 8, width: width + 28, height: height + 16 };
+        const pointer = await part.evaluate(
+          (element) => getComputedStyle(element, "::before").content !== "none",
+        );
+        return { pointer, grey: await page.screenshot({ clip }) };
+      };
+      const plain = await around(1);
+      await programBlocks(page).nth(1).click();
+      const chosen = await around(1);
+      // Another block is chosen, so the second one is plain again.
+      await programBlocks(page).nth(2).click();
+      await expect(programBlocks(page).nth(1)).toHaveAttribute("aria-pressed", "false");
+
+      const ready = await seen("ready", runControl(page, "run", language));
+      const rests = await seen("resting", runControl(page, "pause", language));
+      // The trace names the second block, and the playback is held on its first step.
+      const { x, y, direction } = testLevels.wallsAndTurns.contents[0].start;
+      await answerRuns(page, 200, {
+        outcome: "step_limit",
+        star: false,
+        block_count: 3,
+        steps: Array.from({ length: 200 }, (_, at) => ({
+          ...{ step: at + 1, block: [1], event: "turned_left" },
+          ...{ position: { x, y }, direction },
+        })),
+      });
+      await runControl(page, "run", language).click();
+      await expect(page.locator("li[aria-current='step']")).toHaveCount(1);
+      await runControl(page, "pause", language).click();
+      const running = await around(1);
+      const other = await around(0);
+      expect([plain.pointer, chosen.pointer, running.pointer, other.pointer]).toEqual([
+        false,
+        false,
+        true,
+        false,
+      ]);
+      expect(running.grey.equals(plain.grey)).toBe(false);
+      expect(running.grey.equals(chosen.grey)).toBe(false);
+      expect(chosen.grey.equals(plain.grey)).toBe(false);
+      const resting = await seen("resting", runControl(page, "run", language));
+      await runControl(page, "goOn", language).blur();
+      await differ("run", [ready, resting]);
+      await differ("pause", [rests, await seen("ready", runControl(page, "goOn", language))]);
     });
   });
 });

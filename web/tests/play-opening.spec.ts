@@ -44,6 +44,7 @@ import {
   control,
   deleteOnServer,
   paletteBlock,
+  runNames,
 } from "./support/visit-screens.ts";
 
 const { pictures: names, errors, levelRefusals, blockNames, editorPictures } = translations;
@@ -143,12 +144,13 @@ async function expectBoard(page: Page, content: LevelContent): Promise<void> {
   await expect.poll(() => drawnBoard(page)).toEqual(documented(content));
   await expect(waiting(page)).toHaveCount(0);
   await expect(tryAgain(page)).toHaveCount(0);
-  // The way back and the editor of an empty program: the blocks of this level and the two controls
-  // of the place. Nothing else to tap, so nothing that would run a program.
+  // The way back, the four controls of a run and the editor of an empty program: the blocks of this
+  // level and the two controls of the place. Nothing else to tap.
   await expect
     .poll(() => buttonNames(page))
     .toEqual([
       names.back.id,
+      ...runNames("id"),
       ...content.allowedBlocks.map((block) => blockNames[block].id),
       editorPictures.placeBack.id,
       editorPictures.placeOn.id,
@@ -601,9 +603,14 @@ test("play opening: the board is one picture with one name in the language of th
     await expect(page.locator("#root [style]")).toHaveCount(0);
     await expect(number(page)).toHaveText("1");
     expect(await number(page).evaluate((element) => element.closest("ol, ul") === null)).toBe(true);
-    // The keyboard goes from the way back to the blocks of the palette, not into the board.
+    // The keyboard goes from the way back over the controls of a run to the blocks of the palette,
+    // not into the board.
     await page.keyboard.press("Tab");
     await expect(back(page, language)).toBeFocused();
+    for (const name of runNames(language)) {
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("button", { name, exact: true })).toBeFocused();
+    }
     await page.keyboard.press("Tab");
     await expect(paletteBlock(page, "move", language)).toBeFocused();
     expect(
