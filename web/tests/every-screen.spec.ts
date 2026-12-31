@@ -16,12 +16,22 @@
 // Not proven here: other browsers and devices, a screen reader, a real finger, and that a child
 // understands the pictures.
 
+import { readFileSync } from "node:fs";
 import type { BrowserContext, Locator, Page, Route } from "@playwright/test";
 import type { RunOutcome } from "../src/api/play-answers.ts";
 import { codeKeys } from "../src/app/code-input.ts";
 import { type ScreenName, screenNames } from "../src/app/navigation.ts";
 import { cueSign } from "../src/art/index.ts";
 import { type Language, languages, type Pathway, pathways } from "../src/keys.ts";
+import type { Refusal } from "../src/play/editor.ts";
+import type { NextLevelState } from "../src/play/next-level.ts";
+import type {
+  PlayControls,
+  PlayedLevel,
+  PlayState,
+  RunNotice,
+  ShownResult,
+} from "../src/play/play-session.ts";
 import type { BlockType } from "../src/play/program.ts";
 import { notSavedName } from "../src/screens/explanations.ts";
 import { levelFace } from "../src/screens/level-map.ts";
@@ -280,10 +290,123 @@ interface LevelState extends Partial<Omit<Shown, "moved">> {
   readonly code?: string;
 }
 
+// The stages of a visit that has its level: the rows of the state table of play-session.ts, with what
+// each one does with the editor and the three controls of a playback. A test below reads the table
+// there and fails when the two name other rows.
+type Stage = "open" | "sent" | "running" | "held" | "heldAtStart" | "result";
+const stageControls: Readonly<Record<Stage, Omit<PlayControls, "run">>> = {
+  open: { editor: true, pauseOrGoOn: undefined, backToStart: false, skip: false },
+  sent: { editor: false, pauseOrGoOn: undefined, backToStart: false, skip: false },
+  running: { editor: false, pauseOrGoOn: "pause", backToStart: true, skip: true },
+  held: { editor: false, pauseOrGoOn: "go-on", backToStart: true, skip: true },
+  heldAtStart: { editor: false, pauseOrGoOn: "go-on", backToStart: false, skip: true },
+  result: { editor: true, pauseOrGoOn: undefined, backToStart: true, skip: false },
+};
+
+// Which state of the session a measured state of the play screen is in. What is left out is not
+// there: no notice, no result, no dropped program and no refused tap. The screen is asked for each of
+// these (expectCovers), so that a state cannot claim what it does not show.
+type Covers =
+  | { readonly kind: Exclude<PlayState["kind"], "level"> }
+  | {
+      readonly kind: "level";
+      readonly stage: Stage;
+      readonly run: PlayControls["run"];
+      readonly notice?: RunNotice;
+      readonly outcome?: RunOutcome;
+      readonly star?: ShownResult["star"];
+      readonly next?: Exclude<NextLevelState["kind"], "nothing">;
+      readonly dropped?: true;
+      readonly refused?: Refusal;
+    };
+
+// Where a member has to be measured: in each pathway, only in the older one, in either one, or why no
+// screen can show it.
+type Need = "each" | "builder" | "once" | { readonly never: string };
+
+// Every member of the types of the session. A new one is a type error here, and then the test below
+// fails until a measured state covers it.
+const needed: {
+  readonly kind: Readonly<Record<PlayState["kind"], Need>>;
+  readonly stage: Readonly<Record<Stage, Need>>;
+  readonly run: Readonly<Record<PlayControls["run"], Need>>;
+  readonly notice: Readonly<Record<RunNotice, Need>>;
+  readonly outcome: Readonly<Record<RunOutcome, Need>>;
+  readonly star: Readonly<Record<ShownResult["star"], Need>>;
+  readonly next: Readonly<Record<NextLevelState["kind"], Need>>;
+  readonly dropped: Readonly<Record<`${PlayedLevel["dropped"]}`, Need>>;
+  readonly refused: Readonly<Record<Refusal, Need>>;
+} = {
+  kind: {
+    nothing: { never: "the app opens no level without a tap on the map" },
+    reading: "once",
+    level: "each",
+    "not-readable": "once",
+    gone: "once",
+  },
+  stage: {
+    open: "each",
+    sent: "each",
+    running: "each",
+    held: "each",
+    heldAtStart: "each",
+    result: "each",
+  },
+  run: { ready: "each", waiting: "each", resting: "each" },
+  notice: {
+    wait: "each",
+    outdated: "each",
+    gone: "each",
+    locked: "each",
+    refused: "each",
+    lost: "each",
+  },
+  outcome: {
+    reached_goal: "each",
+    hit_wall: "each",
+    left_grid: "each",
+    ended_short: "each",
+    step_limit: "each",
+  },
+  star: { earned: "each", empty: "each", none: "each" },
+  next: {
+    nothing: { never: "before the list is asked for, which is drawn as its reading" },
+    reading: "each",
+    found: "each",
+    none: "each",
+  },
+  dropped: { true: "each", false: "each" },
+  refused: {
+    "too-long": "each",
+    "nested-repeat": "each",
+    "too-deep": "builder",
+    "block-not-allowed": { never: "the palette holds no block that the level does not allow" },
+  },
+};
+
+const { errors: errorWords, levelRefusals: levelWords } = translations;
+const noticeWords: Readonly<Record<RunNotice, Readonly<Record<Language, string>>>> = {
+  wait: errorWords.rateLimited,
+  outdated: levelWords.levelChanged,
+  gone: levelWords.levelGone,
+  locked: levelWords.levelLocked,
+  refused: errorWords.general,
+  lost: errorWords.general,
+};
+// The picture of the answer to a refused tap.
+const refusalDrawings: Readonly<Record<Refusal, string | undefined>> = {
+  "too-long": "program-full",
+  "nested-repeat": "no-repeat-here",
+  "too-deep": "no-repeat-here",
+  "block-not-allowed": undefined,
+};
+
 interface State {
   readonly name: string;
   // Brings the page into the state and says what stands on it.
   readonly set: (scene: Scene) => Promise<Shown>;
+  // Of every state of a level.
+  readonly covers?: Covers;
 }
 
 const fifteen = {
@@ -295,8 +418,9 @@ const [fewContent] = testLevels.fewBlocks.contents;
 // A palette of two blocks for the older pathway, on its smallest grid.
 const builderFew = { id: "builder-few", contents: [{ ...fewContent, size: 6 }] as const };
 // A level with walls at the first place of the youngest pathway and one with "repeat" at the
-// ninth, from which the import allows it, and an 8 by 8 level at the ninth place of the older
-// one, from which the import allows nesting.
+// ninth, from which the import allows it. In the older one a level without a star target at the
+// third place, one with "repeat" at the fourth and an 8 by 8 level at the ninth, from which the
+// import allows nesting.
 const levelPlan = {
   explorer: [
     testLevels.wallsAndTurns,
@@ -305,7 +429,14 @@ const levelPlan = {
     ...numberedLevels("explorer", 8).slice(3),
     testLevels.explorerRepeat,
   ],
-  builder: [builderFew, ...numberedLevels("builder", 8).slice(1), testLevels.builderNested],
+  builder: [
+    builderFew,
+    { id: "builder-2" },
+    { id: "builder-3", hasStarTarget: false },
+    testLevels.builderRepeat,
+    ...numberedLevels("builder", 8).slice(4),
+    testLevels.builderNested,
+  ],
 } satisfies TreePlan;
 // The same with the first level of the youngest pathway retired, and one level more so that the
 // level with "repeat" keeps its place.
@@ -468,12 +599,41 @@ const twice = (language: Language) => `${translations.blockNames.repeat[language
 // The code of the longest program of the states below: moves in two repeats.
 const longestCode = `repeat 2 { repeat 2 { ${Array<string>(18).fill("move()").join(" ")} } }`;
 
+// One "repeat" more than the level takes, on a level where the repeats before it are taken: the
+// refusal is answered, and the program stays.
+async function refusedRepeat(
+  scene: Scene,
+  pathway: Pathway,
+  position: number,
+  taken: number,
+): Promise<Shown> {
+  const { language } = scene;
+  const parts = await openLevelAt(scene, pathway, position);
+  await addBlocks(scene, ...Array<BlockType>(taken + 1).fill("repeat"));
+  const { noRepeatHere } = translations.editorRefusals;
+  return levelShows(scene, parts.made[0], position, {
+    boards: 1,
+    controls: editorControls(language, everyBlock, {
+      program: Array<string>(taken).fill(twice(language)),
+    }),
+    texts: pathway === "builder" ? [noRepeatHere[language]] : [],
+    pictures: [
+      placeName(language),
+      ...(pathway === "builder" ? [] : [translations.editorRefusalPictures.noRepeatHere[language]]),
+    ],
+    ...(pathway === "builder"
+      ? { code: taken === 1 ? "repeat 2 { }" : "repeat 2 { repeat 2 { } }" }
+      : {}),
+  });
+}
+
 // What a program brings to the play screen, for one pathway.
 function editorStates(pathway: Pathway): readonly State[] {
   const isBuilder = pathway === "builder";
   return [
     {
       name: `a nested program with a chosen block, ${pathway}`,
+      covers: { kind: "level", stage: "open", run: "ready" },
       async set(scene) {
         const { page, language } = scene;
         const parts = await openLevelAt(scene, pathway, 9);
@@ -506,6 +666,7 @@ function editorStates(pathway: Pathway): readonly State[] {
     },
     {
       name: `the longest program with its refusal, ${pathway}`,
+      covers: { kind: "level", stage: "open", run: "ready", refused: "too-long" },
       async set(scene) {
         const { language } = scene;
         const parts = await openLevelAt(scene, pathway, 9);
@@ -535,6 +696,7 @@ function editorStates(pathway: Pathway): readonly State[] {
     {
       // The most that the column of the editor holds: every control and the answer.
       name: `a chosen repeat with its refusal in the longest program, ${pathway}`,
+      covers: { kind: "level", stage: "open", run: "ready", refused: "too-long" },
       async set(scene) {
         const { page, language } = scene;
         const parts = await openLevelAt(scene, pathway, 9);
@@ -567,7 +729,22 @@ function editorStates(pathway: Pathway): readonly State[] {
       },
     },
     {
+      name: `a repeat refused inside a repeat on a level without nesting, ${pathway}`,
+      covers: { kind: "level", stage: "open", run: "ready", refused: "nested-repeat" },
+      set: (scene) => refusedRepeat(scene, pathway, isBuilder ? 4 : 9, 1),
+    },
+    ...(isBuilder
+      ? [
+          {
+            name: `a third repeat refused inside two, ${pathway}`,
+            covers: { kind: "level", stage: "open", run: "ready", refused: "too-deep" },
+            set: (scene: Scene) => refusedRepeat(scene, pathway, 9, 2),
+          } as const,
+        ]
+      : []),
+    {
       name: `a program that was dropped because the level changed, ${pathway}`,
+      covers: { kind: "level", stage: "open", run: "ready", dropped: true },
       async set(scene) {
         const { page, server, language } = scene;
         const parts = await openLevelAt(scene, pathway, 1);
@@ -650,6 +827,7 @@ function runStates(pathway: Pathway): readonly State[] {
   return [
     {
       name: `a run that waits for its answer, ${pathway}`,
+      covers: { kind: "level", stage: "sent", run: "waiting" },
       async set(scene) {
         const { page, language } = scene;
         const { shown } = await openBuilt(scene, pathway, "move");
@@ -661,6 +839,7 @@ function runStates(pathway: Pathway): readonly State[] {
     },
     {
       name: `a playback that runs, ${pathway} (replaced answer)`,
+      covers: { kind: "level", stage: "running", run: "resting" },
       async set(scene) {
         const { page, language } = scene;
         const { shown } = await openBuilt(scene, pathway, "move");
@@ -672,14 +851,67 @@ function runStates(pathway: Pathway): readonly State[] {
     },
     {
       name: `a playback that is held, ${pathway} (replaced answer)`,
+      covers: { kind: "level", stage: "held", run: "resting" },
       async set(scene) {
         const { page, language } = scene;
         const { shown } = await openBuilt(scene, pathway, "move");
         await answerRuns(page, 200, turnsOnTheSpot(pathway, "step_limit", 200));
         await runControl(page, "run", language).click();
         await running(page, language);
+        // After a step, whose block is marked: before it the playback is held at the start.
+        await expect(page.locator("li[aria-current='step']")).toHaveCount(1);
         await runControl(page, "pause", language).click();
         return shown({ isHeld: true });
+      },
+    },
+    {
+      // The result and its mark are hidden again.
+      name: `a playback that is held at the start again after a failure, ${pathway}`,
+      covers: { kind: "level", stage: "heldAtStart", run: "resting" },
+      async set(scene) {
+        const { page, language } = scene;
+        const { shown } = await openBuilt(scene, pathway, ...endings[pathway].hit_wall);
+        await runControl(page, "run", language).click();
+        await running(page, language);
+        await runControl(page, "skip", language).click();
+        await expect(resultArea(page).locator("img")).toHaveCount(1);
+        await runControl(page, "backToStart", language).click();
+        return shown({ isHeld: true });
+      },
+    },
+    {
+      // The editor is free, and only Run waits, with the sign of the frame for the old run.
+      name: `a Run that waits for the run of an earlier visit, ${pathway}`,
+      covers: { kind: "level", stage: "open", run: "waiting" },
+      async set(scene) {
+        const { page, language } = scene;
+        const { shown } = await openBuilt(scene, pathway, "move");
+        const held = await holdAnswers(page, anyRun, "POST");
+        await runControl(page, "run", language).click();
+        await expect.poll(held.count).toBe(1);
+        await control(page, "back", language).click();
+        await levels(page).first().click();
+        return shown({ pictures: [sign("waiting", language)] });
+      },
+    },
+    {
+      // The words stayed in the visit of the run.
+      name: `a Run that waits after a limit in a new visit, ${pathway} (replaced answer)`,
+      covers: { kind: "level", stage: "open", run: "waiting" },
+      async set(scene) {
+        const { page, language } = scene;
+        const { shown } = await openBuilt(scene, pathway, "move");
+        await answerRuns(
+          page,
+          429,
+          { error: { code: "rate_limited", limit: "run_player" } },
+          { "Retry-After": "600" },
+        );
+        await runControl(page, "run", language).click();
+        await expect(page.getByRole("status").nth(1)).not.toBeEmpty();
+        await control(page, "back", language).click();
+        await levels(page).first().click();
+        return shown();
       },
     },
   ];
@@ -704,15 +936,35 @@ const endings: Readonly<Record<Pathway, Readonly<Record<RunOutcome, readonly Blo
   },
 };
 
-// Each failure of each pathway, after its last step was skipped to.
+// An answer without steps has nothing to play again (GR-A10). The server judges it.
+function emptyResultState(pathway: Pathway): State {
+  return {
+    name: `the result of an empty program, ${pathway}`,
+    covers: { kind: "level", stage: "open", run: "ready", outcome: "ended_short" },
+    async set(scene) {
+      const { page, language } = scene;
+      const { shown } = await openBuilt(scene, pathway);
+      await runControl(page, "run", language).click();
+      await expect(resultArea(page).locator("img")).toHaveCount(1);
+      const name = translations.hintPictures[`${pathway}_ended_short`];
+      const words = translations.hintTexts.ended_short;
+      return shown(
+        pathway === "builder" ? { texts: [words[language]] } : { pictures: [name[language]] },
+      );
+    },
+  };
+}
+
+// Each failure of each pathway, after its last step was skipped to, and that of an empty program.
 function resultStates(pathway: Pathway): readonly State[] {
   const outcomes = (Object.keys(endings[pathway]) as RunOutcome[]).filter(
     (outcome) => outcome !== "reached_goal",
   );
-  return outcomes.map((outcome): State => {
+  const failures = outcomes.map((outcome): State => {
     const isReplaced = outcome === "step_limit";
     return {
       name: `the result ${outcome}, ${pathway}${isReplaced ? " (replaced answer)" : ""}`,
+      covers: { kind: "level", stage: "result", run: "ready", outcome },
       async set(scene) {
         const { page, language } = scene;
         const { shown } = await openBuilt(scene, pathway, ...endings[pathway][outcome]);
@@ -731,6 +983,7 @@ function resultStates(pathway: Pathway): readonly State[] {
       },
     };
   });
+  return [...failures, emptyResultState(pathway)];
 }
 
 type Failure = Exclude<RunOutcome, "reached_goal">;
@@ -745,7 +998,12 @@ interface Success {
   readonly star?: "earned" | "empty" | "none";
   // What becomes of the reading of the list after the success.
   readonly list?: "given" | "held" | "lost";
+  // The blocks of the level, where they are not those of the first one.
+  readonly palette?: readonly BlockType[];
 }
+
+// What the list gives for the place of the next level.
+const nextOf = { given: "found", held: "reading", lost: "none" } as const;
 
 // The success on a level, with its star and the ways on beside it.
 function successState(
@@ -753,10 +1011,14 @@ function successState(
   what: string,
   { program = endings[pathway].reached_goal, position = 1, ...rest }: Success = {},
 ): State {
-  const { star = "earned", list = "given" } = rest;
+  const { star = "earned", list = "given", palette = paletteOf(pathway) } = rest;
   const isReplaced = list === "lost";
   return {
     name: `a success ${what}, ${pathway}${isReplaced ? " (replaced answer)" : ""}`,
+    covers: {
+      ...{ kind: "level", stage: "result", run: "ready" },
+      ...{ outcome: "reached_goal", star, next: nextOf[list] },
+    },
     async set(scene) {
       const { page, language } = scene;
       const parts = await openLevelAt(scene, pathway, position);
@@ -779,7 +1041,7 @@ function successState(
       const starName = { earned: translations.pictures.star, empty: resultPictures.emptyStar };
       return levelShows(scene, parts.made[0], position, {
         boards: 1,
-        controls: editorControls(language, paletteOf(pathway), {
+        controls: editorControls(language, palette, {
           program: blockNames(language, program),
           ways: ways.map((name) => resultPictures[name][language]),
         }),
@@ -796,7 +1058,7 @@ function successState(
   };
 }
 
-// With and without the next level, and on the youngest pathway with each kind of star.
+// With and without the next level, and with each kind of star.
 function successStates(pathway: Pathway): readonly State[] {
   const longer: readonly BlockType[] = [
     "turn_left",
@@ -804,36 +1066,86 @@ function successStates(pathway: Pathway): readonly State[] {
     ...endings.explorer.reached_goal,
   ];
   const [{ way }] = testLevels.noStarTarget.contents as readonly [LevelContent];
+  // Four turns that change nothing, and too many blocks for the star.
+  const builderLonger: readonly BlockType[] = [
+    ...Array<BlockType>(4).fill("turn_right"),
+    ...endings.builder.reached_goal,
+  ];
+  const ofOwn =
+    pathway === "explorer"
+      ? { longer, without: way.map(({ type }) => type), palette: turning }
+      : // The third level of the older pathway is the straight one.
+        { longer: builderLonger, without: Array<BlockType>(5).fill("move"), palette: turning };
   return [
     successState(pathway, "with a star"),
     successState(pathway, "while the list of the levels is read", { list: "held" }),
     successState(pathway, "without a next level", { list: "lost" }),
-    ...(pathway === "explorer"
-      ? [
-          successState(pathway, "with an empty star", { program: longer, star: "empty" }),
-          successState(pathway, "on a level without a star target", {
-            position: 3,
-            program: way.map(({ type }) => type),
-            star: "none",
-          }),
-        ]
-      : []),
+    successState(pathway, "with an empty star", { program: ofOwn.longer, star: "empty" }),
+    successState(pathway, "on a level without a star target", {
+      position: 3,
+      program: ofOwn.without,
+      palette: ofOwn.palette,
+      star: "none",
+    }),
   ];
+}
+
+// What Run does beside each reason why a run gave nothing to play (GR-R4, GR-R5).
+const runBeside: Readonly<Record<RunNotice, PlayControls["run"]>> = {
+  wait: "waiting",
+  outdated: "resting",
+  gone: "resting",
+  locked: "resting",
+  refused: "ready",
+  lost: "ready",
+};
+
+// Both say that the level has changed: the message of the refused run, and the note of the program
+// that was dropped when the level was opened.
+function refusedAfterDropped(pathway: Pathway): State {
+  return {
+    name: `a run of an older version after a program was dropped, ${pathway} (replaced answer)`,
+    covers: { kind: "level", stage: "open", run: "resting", notice: "outdated", dropped: true },
+    async set(scene) {
+      const { page, server, language } = scene;
+      const isBuilder = pathway === "builder";
+      const parts = await openLevelAt(scene, pathway, 1);
+      await addBlocks(scene, ...Array<BlockType>(isBuilder ? 12 : 11).fill("move"));
+      await control(page, "back", language).click();
+      await importLevels(server, narrowed);
+      await levels(page).first().click();
+      await expect(board(page, language)).toBeVisible();
+      await answerRuns(page, 409, { error: { code: "level_version_outdated" } });
+      await runControl(page, "run", language).click();
+      await expect(page.getByRole("status").nth(1)).not.toBeEmpty();
+      const { levelChanged } = translations.levelRefusals;
+      return levelShows(scene, parts.made[0], 1, {
+        boards: 1,
+        controls: editorControls(language, isBuilder ? ["move", "turn_right"] : turning, {
+          isReadingOffered: true,
+        }),
+        texts: [levelChanged[language], levelChanged[language]],
+        pictures: [placeName(language)],
+        ...(isBuilder ? { code: "" } : {}),
+      });
+    },
+  };
 }
 
 // Each reason why a run gave nothing to play, in the message area. The answers are of this test.
 function noticeStates(pathway: Pathway): readonly State[] {
-  const { errors, levelRefusals } = translations;
   const refusals = [
-    ["the limit of runs", 429, "rate_limited", errors.rateLimited],
-    ["a level of an older version", 409, "level_version_outdated", levelRefusals.levelChanged],
-    ["a run of a level that is gone", 404, "unknown_level", levelRefusals.levelGone],
-    ["a run of a level that is locked", 403, "level_locked", levelRefusals.levelLocked],
-    ["a run that failed", 500, "internal_error", errors.general],
+    ["the limit of runs", 429, "rate_limited", "wait"],
+    ["a level of an older version", 409, "level_version_outdated", "outdated"],
+    ["a run of a level that is gone", 404, "unknown_level", "gone"],
+    ["a run of a level that is locked", 403, "level_locked", "locked"],
+    ["a run that was refused", 422, "invalid_program", "refused"],
+    ["a run that failed", 500, "internal_error", "lost"],
   ] as const;
-  return refusals.map(([name, status, code, text]): State => {
+  const said = refusals.map(([name, status, code, notice]): State => {
     return {
       name: `${name}, ${pathway} (replaced answer)`,
+      covers: { kind: "level", stage: "open", run: runBeside[notice], notice },
       async set(scene) {
         const { page, language } = scene;
         const { shown } = await openBuilt(scene, pathway, "move");
@@ -846,10 +1158,12 @@ function noticeStates(pathway: Pathway): readonly State[] {
         await runControl(page, "run", language).click();
         await expect(page.getByRole("status").nth(1)).not.toBeEmpty();
         // Only an older version can be read again.
-        return shown({ texts: [text[language]], isReadingOffered: status === 409 });
+        const texts = [noticeWords[notice][language]];
+        return shown({ texts, isReadingOffered: status === 409 });
       },
     };
   });
+  return [...said, refusedAfterDropped(pathway)];
 }
 
 function settingsShows(language: Language, more: readonly string[] = []): string[] {
@@ -1374,6 +1688,7 @@ const states: Readonly<Record<ScreenName, readonly State[]>> = {
   level: [
     {
       name: "a level that is still read",
+      covers: { kind: "reading" },
       async set(scene) {
         const { page, language } = scene;
         const parts = await arrive(scene, "map");
@@ -1384,6 +1699,7 @@ const states: Readonly<Record<ScreenName, readonly State[]>> = {
     },
     {
       name: "a 5 by 5 level with walls",
+      covers: { kind: "level", stage: "open", run: "ready" },
       async set(scene) {
         const { language } = scene;
         const parts = await arrive(scene, "map");
@@ -1397,6 +1713,7 @@ const states: Readonly<Record<ScreenName, readonly State[]>> = {
     },
     {
       name: "an 8 by 8 level of the older pathway",
+      covers: { kind: "level", stage: "open", run: "ready" },
       async set(scene) {
         const { page, server } = scene;
         const parts = await arrive(scene, "map", {
@@ -1416,6 +1733,7 @@ const states: Readonly<Record<ScreenName, readonly State[]>> = {
     },
     {
       name: "a level that could not be read (replaced answer)",
+      covers: { kind: "not-readable" },
       async set(scene) {
         const { page, language } = scene;
         const parts = await arrive(scene, "map", {
@@ -1432,6 +1750,7 @@ const states: Readonly<Record<ScreenName, readonly State[]>> = {
     },
     {
       name: "a level that is gone",
+      covers: { kind: "gone" },
       async set(scene) {
         const { page, server, language } = scene;
         const parts = await arrive(scene, "map");
@@ -1593,6 +1912,75 @@ const states: Readonly<Record<ScreenName, readonly State[]>> = {
   ],
 };
 
+// The screen of a level is in the state that it claims: what Run, the editor and the controls of a
+// playback do, what the message area, the screen and the editor say, and what stands as the result
+// and beside it.
+async function expectCovers({ page, language }: Scene, covers: Covers): Promise<void> {
+  // The waiting sign of the frame, the message area, the line of the screen and the answer of the
+  // editor, in this order.
+  const [message, news, answer] = [1, 2, 3].map((at) => page.getByRole("status").nth(at)) as [
+    Locator,
+    Locator,
+    Locator,
+  ];
+  const { levelChanged, levelGone } = translations.levelRefusals;
+  await expect(board(page, language)).toHaveCount(covers.kind === "level" ? 1 : 0);
+  if (covers.kind !== "level") {
+    const words = {
+      nothing: undefined,
+      reading: "",
+      "not-readable": translations.errors.general[language],
+      gone: levelGone[language],
+    }[covers.kind];
+    await expect(news).toHaveText(words as string);
+    await expect(news.getByRole("img", { name: sign("waiting", language) })).toHaveCount(
+      covers.kind === "reading" ? 1 : 0,
+    );
+    await expect(control(page, "tryAgain", language)).toHaveCount(
+      covers.kind === "not-readable" ? 1 : 0,
+    );
+    return;
+  }
+  const rests = (target: Locator, isResting: boolean) =>
+    expect(target).toHaveAttribute("aria-disabled", String(isResting));
+  const { editor, pauseOrGoOn, backToStart, skip } = stageControls[covers.stage];
+  const run = runControl(page, "run", language);
+  await rests(run, covers.run !== "ready");
+  await expect(hourglassIn(run)).toHaveCount(covers.run === "waiting" ? 1 : 0);
+  await rests(paletteBlock(page, "move", language), !editor);
+  const held = pauseOrGoOn === "go-on" ? "goOn" : "pause";
+  await rests(runControl(page, held, language), pauseOrGoOn === undefined);
+  await rests(runControl(page, "backToStart", language), !backToStart);
+  await rests(runControl(page, "skip", language), !skip);
+  const { notice, outcome, star, next, dropped = false, refused } = covers;
+  await expect(message).toHaveText(notice === undefined ? "" : noticeWords[notice][language]);
+  const pictures = resultArea(page).locator("img");
+  if (outcome === undefined) {
+    await expect(resultArea(page)).toBeEmpty();
+  } else {
+    const drawing =
+      outcome === "reached_goal" ? "success" : `(explorer|builder)-${outcome.replace("_", "-")}`;
+    await expect(pictures.first()).toHaveAttribute("src", new RegExp(`/${drawing}-`));
+    await expect(pictures).toHaveCount(star === "earned" || star === "empty" ? 2 : 1);
+    const stars = { earned: "star", empty: "empty-star", none: undefined }[star ?? "none"];
+    if (stars !== undefined) {
+      await expect(pictures.last()).toHaveAttribute("src", new RegExp(`/${stars}-`));
+    }
+  }
+  await expect(wayOn(page, "nextLevel", language)).toHaveCount(next === "found" ? 1 : 0);
+  if (next !== undefined) {
+    await expect(
+      page.getByRole("img", { name: sign("waiting", language), exact: true }),
+    ).toHaveCount(next === "reading" ? 1 : 0);
+  }
+  await expect(news).toHaveText(dropped ? levelChanged[language] : "");
+  const drawn = refused === undefined ? undefined : refusalDrawings[refused];
+  await expect(answer.locator("img")).toHaveCount(drawn === undefined ? 0 : 1);
+  if (drawn !== undefined) {
+    await expect(answer.locator("img")).toHaveAttribute("src", new RegExp(`/${drawn}-`));
+  }
+}
+
 // What stands on the page. A picture and a text count only when they are seen.
 const readScreen = (page: Page) =>
   page.evaluate(() => {
@@ -1715,27 +2103,48 @@ const faultsOfSize = (page: Page) =>
     return faults;
   });
 
-// The line that shows where the keyboard is, at every control in the order of the page.
-async function faultsOfKeyboard(page: Page): Promise<string[]> {
+// The line that shows where the keyboard is, at every control in the order of the page. With
+// isSeenWhole each control that is reached also stands whole in the window, with nothing over its
+// middle.
+async function faultsOfKeyboard(page: Page, isSeenWhole = false): Promise<string[]> {
   const count = await page.getByRole("button").count();
   // Tab goes on from the frame, which is before the first control.
   await page.evaluate(() => document.querySelector("main")?.focus({ preventScroll: true }));
   const faults: string[] = [];
   for (let at = 0; at < count; at += 1) {
     await page.keyboard.press("Tab");
-    const fault = await page.evaluate((place) => {
-      const button = document.querySelectorAll("button")[place] as HTMLButtonElement;
-      const name = button.getAttribute("aria-label");
-      if (document.activeElement !== button) {
-        return `Tab does not reach ${name}`;
-      }
-      const { outlineStyle, outlineWidth, outlineColor } = getComputedStyle(button);
-      const isSeen =
-        outlineStyle !== "none" &&
-        Number.parseFloat(outlineWidth) >= 3 &&
-        !outlineColor.endsWith(", 0)");
-      return isSeen ? "" : `no line at ${name}`;
-    }, at);
+    const fault = await page.evaluate(
+      ([place, isWhole]) => {
+        const button = document.querySelectorAll("button")[place] as HTMLButtonElement;
+        const name = button.getAttribute("aria-label");
+        if (document.activeElement !== button) {
+          return `Tab does not reach ${name}`;
+        }
+        if (isWhole) {
+          const { left, top, right, bottom } = button.getBoundingClientRect();
+          const { clientWidth, clientHeight } = document.documentElement;
+          if (
+            left < -0.5 ||
+            top < -0.5 ||
+            right > clientWidth + 0.5 ||
+            bottom > clientHeight + 0.5
+          ) {
+            return `${name} is not whole in the window: ${left}, ${top} to ${right}, ${bottom}`;
+          }
+          const middle = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+          if (middle?.closest("button") !== button) {
+            return `${name} is covered`;
+          }
+        }
+        const { outlineStyle, outlineWidth, outlineColor } = getComputedStyle(button);
+        const isSeen =
+          outlineStyle !== "none" &&
+          Number.parseFloat(outlineWidth) >= 3 &&
+          !outlineColor.endsWith(", 0)");
+        return isSeen ? "" : `no line at ${name}`;
+      },
+      [at, isSeenWhole] as const,
+    );
     if (fault !== "") {
       faults.push(fault);
     }
@@ -1794,14 +2203,26 @@ for (const { screen, what, list } of measured) {
             if (shown.moved) {
               expect(await isFocusInScreen(page), `${state.name}: focus`).toBe(true);
             }
+            if (state.covers !== undefined) {
+              await expectCovers({ page, server, recorder, language }, state.covers);
+            }
             for (const { size, width, height } of sizes) {
               await page.setViewportSize({ width, height });
               for (const fault of await faultsOfSize(page)) {
                 faults.push(`${state.name}, ${size}: ${fault}`);
               }
+              // The play screen moves with the size of the window, so the keyboard is tried at
+              // each one.
+              if (screen === "level") {
+                for (const fault of await faultsOfKeyboard(page, true)) {
+                  faults.push(`${state.name}, ${size}: ${fault}`);
+                }
+              }
             }
-            for (const fault of await faultsOfKeyboard(page)) {
-              faults.push(`${state.name}: ${fault}`);
+            if (screen !== "level") {
+              for (const fault of await faultsOfKeyboard(page)) {
+                faults.push(`${state.name}: ${fault}`);
+              }
             }
             controls += shown.controls.length;
           });
@@ -1815,6 +2236,61 @@ for (const { screen, what, list } of measured) {
     }
   });
 }
+
+// The value of a member of the session that a state claims to show.
+function claimed(covers: Covers, member: keyof typeof needed): string | undefined {
+  if (member === "kind") {
+    return covers.kind;
+  }
+  if (covers.kind !== "level") {
+    return undefined;
+  }
+  return member === "dropped" ? String(covers.dropped === true) : covers[member];
+}
+
+test("every screen: the measured states of the play screen cover each kind, stage, notice, outcome, star, next level, dropped program and refused tap of its session, in each pathway that can show it", () => {
+  const ofPathway = (pathway: Pathway) => ofLevel.flatMap(([, list]) => list(pathway));
+  const all = [...states.level, ...pathways.flatMap(ofPathway)];
+  expect(
+    all.filter(({ covers }) => covers === undefined).map(({ name }) => name),
+    "states of a level that do not say what they cover",
+  ).toEqual([]);
+  const findings: string[] = [];
+  for (const [member, values] of Object.entries(needed) as [
+    keyof typeof needed,
+    Readonly<Record<string, Need>>,
+  ][]) {
+    for (const [value, need] of Object.entries(values)) {
+      const isIn = (list: readonly State[]) =>
+        list.some(({ covers }) => covers !== undefined && claimed(covers, member) === value);
+      if (typeof need === "object") {
+        if (isIn(all)) {
+          findings.push(`${member} ${value} is claimed, though ${need.never}`);
+        }
+        continue;
+      }
+      const where = {
+        each: pathways.map((pathway) => [pathway, ofPathway(pathway)] as const),
+        builder: [["builder", ofPathway("builder")] as const],
+        once: [["either pathway", all] as const],
+      }[need];
+      for (const [name, list] of where) {
+        if (!isIn(list)) {
+          findings.push(`no measured state of ${name} has ${member} ${value}`);
+        }
+      }
+    }
+  }
+  expect(findings).toEqual([]);
+});
+
+test("every screen: the stages that are measured are the rows of the state table of the session", () => {
+  const source = readFileSync(new URL("../src/play/play-session.ts", import.meta.url), "utf8");
+  const table = /\nconst stages = \{\n([\s\S]*?)\n\} as const;\n/.exec(source)?.[1] ?? "";
+  // A line that is no row stands here as it is, and so fails.
+  const rows = table.split("\n").map((line) => /^ {2}(\w+): \{/.exec(line)?.[1] ?? line);
+  expect(rows.sort()).toEqual(Object.keys(stageControls).sort());
+});
 
 for (const screen of screenNames) {
   test(`every screen: ${screen} has a way to it, a state that is measured and an action`, () => {
@@ -2676,6 +3152,10 @@ interface Wait {
   readonly name: string;
   // How many controls rest with an hourglass while it runs.
   readonly resting: number;
+  // How many controls of the screen rest without one, because there is nothing to do with them.
+  readonly off?: number;
+  // Whether the control is tapped again at each size, where the hourglass is looked at.
+  readonly isTappedAtEachSize?: true;
   // Brings the page to the control and holds what the action waits for. The tap that begins the
   // action is made.
   readonly begin: (scene: Scene) => Promise<Running>;
@@ -3078,6 +3558,46 @@ const limitWait: Wait = {
   },
 };
 
+// Run waits for the limit of runs, for which the page has a time of its own. The three other controls
+// of a run and the two that move the place in an empty program rest without an hourglass.
+const runLimitWait: Wait = {
+  name: "Run after the limit of runs (replaced answer)",
+  resting: 1,
+  off: 5,
+  isTappedAtEachSize: true,
+  async begin(scene) {
+    const { page, language } = scene;
+    await page.clock.install();
+    await openFirstLevel(scene, "explorer");
+    await answerRuns(
+      page,
+      429,
+      { error: { code: "rate_limited", limit: "run_player" } },
+      { "Retry-After": "600" },
+    );
+    const target = runControl(page, "run", language);
+    const at = await middleOf(target);
+    const before = sent(scene, "POST", anyRun);
+    const count = () => sent(scene, "POST", anyRun) - before;
+    await target.click();
+    await expect(hourglassIn(target)).toHaveCount(1);
+    return {
+      target,
+      at,
+      stays: true,
+      sign: hourglassIn(target),
+      count,
+      sent: 1,
+      release: () => page.clock.fastForward(601_000),
+      done: async () => {
+        await expect(target).toHaveAttribute("aria-disabled", "false");
+        await expect(hourglassIn(target)).toHaveCount(0);
+        expect(count()).toBe(1);
+      },
+    };
+  },
+};
+
 // Where on the page the control is, to tap there again after it has gone.
 async function middleOf(target: Locator): Promise<readonly [number, number]> {
   const box = await target.boundingBox();
@@ -3132,7 +3652,7 @@ async function tapAgain(page: Page, running: Running) {
 test.describe(() => {
   test.use({ hasTouch: true });
 
-  for (const wait of [...waits, besideCard, beforeSaving]) {
+  for (const wait of [...waits, besideCard, beforeSaving, runLimitWait]) {
     test(`every screen: waiting, ${wait.name}: a sign shows that it runs, more taps send nothing more, and the sign goes afterwards`, async ({
       context,
       server,
@@ -3142,7 +3662,8 @@ test.describe(() => {
         await page.setViewportSize(laptop);
         const running = await wait.begin({ page, server, recorder, language: "id" });
         await expect(running.sign.first()).toBeVisible();
-        await expect(page.locator("button[aria-disabled='true']")).toHaveCount(wait.resting);
+        const dashed = wait.resting + (wait.off ?? 0);
+        await expect(page.locator("button[aria-disabled='true']")).toHaveCount(dashed);
         if (running.stays && wait.resting > 0) {
           await expect(running.target).toHaveAttribute("aria-disabled", "true");
           await expect(hourglassIn(running.target)).toHaveCount(1);
@@ -3267,19 +3788,27 @@ for (const language of languages) {
   }) => {
     test.slow();
     const faults: string[] = [];
-    for (const wait of [...waits, besideCard, beforeSaving, limitWait]) {
+    // The last one gives the pages of this test a clock, which the others do not have.
+    for (const wait of [...waits, besideCard, beforeSaving, limitWait, runLimitWait]) {
       if (wait.resting === 0) {
         continue;
       }
       await onNewPage(context, recorder, async (page) => {
         await page.setViewportSize(laptop);
         const running = await wait.begin({ page, server, recorder, language });
-        await expect(page.locator("button[aria-disabled='true']")).toHaveCount(wait.resting);
+        const dashed = wait.resting + (wait.off ?? 0);
+        await expect(page.locator("button[aria-disabled='true']")).toHaveCount(dashed);
         for (const { size, width, height } of sizes) {
           await page.setViewportSize({ width, height });
           const found = await underHourglass(page);
           expect(found.resting, `${wait.name}, ${size}`).toBe(wait.resting);
           faults.push(...found.faults.map((fault) => `${wait.name}, ${size}, ${fault}`));
+          if (wait.isTappedAtEachSize) {
+            await running.target.click({ force: true });
+            await running.target.press("Enter");
+            await recorder.findings();
+            expect(await running.count(), `${wait.name}, ${size}`).toBe(running.sent);
+          }
         }
         await running.release();
       });

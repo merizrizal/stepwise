@@ -392,6 +392,34 @@ export async function runLevel(
   return (await ask(server, playerId, "/api/v1/runs", run)) as unknown as RunAnswer;
 }
 
+// The runs that a new profile has at once.
+const runsAtOnce = 20;
+
+// Uses up the runs of a profile that has run nothing yet: sends all that it has at once, all
+// together, and then one more, which the server has to refuse with the limit of the profile. The
+// first run has the given program and the others an empty one. The server gives a run back one
+// second after the first of them, so whatever is to be refused as well has to be sent at once.
+// Nothing is tried a second time.
+export async function useUpRuns(
+  server: Pick<StepwiseServer, "origin">,
+  playerId: string,
+  level: { readonly id: string; readonly version?: number },
+  first: readonly Block[],
+): Promise<void> {
+  await Promise.all(
+    Array.from({ length: runsAtOnce }, (_, at) =>
+      runLevel(server, playerId, level, at === 0 ? first : []),
+    ),
+  );
+  const reason = await runLevel(server, playerId, level, []).then(
+    () => "it was let through",
+    (error: Error) => error.message,
+  );
+  if (!reason.endsWith("429 rate_limited (run_player)")) {
+    throw new Error(`The runs of the profile are not used up: ${reason}`);
+  }
+}
+
 export interface Solving {
   readonly pathway: Pathway;
   readonly id: string;

@@ -4,9 +4,9 @@
 //
 // The list of the screens is that of navigation.ts, so a screen that this file has no way to fails.
 //
-// Playwright starts Chrome without its page cache. One browser of this file is started with it, and
-// each test of a return asks what the browser did: whether the page came back from the cache, told
-// by the event that it got and by a value of its window that is still there or gone.
+// Playwright starts Chrome without its page cache. The browser of support/page-cache.ts is started
+// with it, and each test of a return asks what the browser did: whether the page came back from the
+// cache, told by the event that it got and by a value of its window that is still there or gone.
 //
 // The IDs and codes here are real ones of temporary databases. A failed assertion prints both
 // sides, and Playwright writes the page of a failed test into a file. So a test gives only numbers
@@ -15,13 +15,14 @@
 //
 // Not proven here: other browsers and devices.
 
-import type { Browser, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { type ScreenName, screenNames, waysBack } from "../src/app/navigation.ts";
 import type { Language } from "../src/keys.ts";
 import type { ProfileHandle } from "../src/storage/profiles.ts";
 import { type PictureName, translations } from "../src/translations.ts";
 import { placesHold, recoverPath, shownCode, typeCode } from "./support/codes.ts";
 import { holdAnswers, silenceReadings, untilRead, watchAnswers } from "./support/held.ts";
+import { comeBack, leaveByBack, shownAgain, test, watchShowing } from "./support/page-cache.ts";
 import {
   listOf,
   type MadeProfile,
@@ -29,9 +30,9 @@ import {
   openWithList,
   storedList,
 } from "./support/profiles.ts";
-import { test as base, expect } from "./support/server.ts";
+import { expect } from "./support/server.ts";
 import { refuseLists, refuseWrites } from "./support/storage.ts";
-import { type Recorder, record } from "./support/test.ts";
+import type { Recorder } from "./support/test.ts";
 import { afterWrites, storedIds } from "./support/two-pages.ts";
 import {
   ages,
@@ -46,39 +47,11 @@ import {
   prepare,
   type Recipe,
   recipes,
-  type Visitor,
 } from "./support/visit-screens.ts";
 
 const { pictures: names, pathways: words } = translations;
 // Every test of this file has players and a device in Indonesian.
 const marks = marksIn("id");
-
-const test = base.extend<{ cached: Visitor }, { cachingBrowser: Browser }>({
-  // The browser of the configuration, but with its page cache.
-  cachingBrowser: [
-    async ({ playwright, launchOptions, channel }, use) => {
-      const browser = await playwright.chromium.launch({
-        ...launchOptions,
-        ...(channel === undefined ? {} : { channel }),
-        ignoreDefaultArgs: ["--disable-back-forward-cache"],
-      });
-      await use(browser);
-      await browser.close();
-    },
-    { scope: "worker" },
-  ],
-  cached: async ({ cachingBrowser, server }, use) => {
-    const context = await cachingBrowser.newContext({ baseURL: server.origin });
-    const recorder = await record(context, server.origin);
-    const page = await context.newPage();
-    await use({ page, recorder });
-    // What the pages have to report comes first.
-    const findings = await recorder.findings();
-    await Promise.all(context.pages().map((one) => one.goto("about:blank")));
-    await context.close();
-    expect(findings, "what no page may do").toEqual([]);
-  },
-});
 
 test.afterEach(async ({ context, recorder }) => {
   // What the pages have to report comes first.
@@ -160,41 +133,6 @@ for (const screen of screenNames) {
     }
   }
 }
-
-// What the browser said at the last showing of the page: whether it came out of the page cache. To
-// be called before the page is opened.
-async function watchShowing(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    window.addEventListener("pageshow", (event) =>
-      Reflect.set(window, "persisted", event.persisted),
-    );
-  });
-}
-
-// The browser's Back button, from the app to the page that was open before it. The calls of
-// Playwright for going back and forth do not end for a page that comes out of the cache, so the
-// page is asked to move. It does so in a task of its own, so that the call ends before it is gone.
-async function leaveByBack(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    Reflect.set(window, "kept", true);
-    setTimeout(() => window.history.back());
-  });
-  await page.waitForFunction(() => window.location.pathname === "/healthz");
-}
-
-async function comeBack(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    setTimeout(() => window.history.forward());
-  });
-  await page.waitForFunction(() => window.location.pathname === "/");
-}
-
-// Whether the page came out of the cache, by both witnesses.
-const shownAgain = (page: Page) =>
-  page.evaluate(() => ({
-    persisted: Reflect.get(window, "persisted"),
-    windowKept: Reflect.get(window, "kept") === true,
-  }));
 
 // One tap on a way back after the other, until the start screen is there.
 async function walkToStart(page: Page): Promise<void> {
