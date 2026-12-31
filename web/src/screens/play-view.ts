@@ -1,6 +1,7 @@
 // What the play screen shows for the level of its visit (GR-O1, GR-O3, GR-O4, GR-B1, GR-B4, GR-E1 to
 // GR-E3, GR-E5 to GR-E13, GR-K5, GR-T3, GR-T5, GR-V1 to GR-V3, GR-R1, GR-R3, GR-A2, GR-A3, GR-A5,
-// GR-F1, GR-F2, GR-S1 to GR-S7), and what the message area says after a run (GR-R4, GR-R5).
+// GR-F1, GR-F2, GR-S1 to GR-S7), and what the message area says after a run (GR-R4, GR-R5), with
+// the control that reads a level again after a run of an older version of it.
 //
 // The board is the level as it was read, its cells row by row from the top, each with its ground.
 // The character, the running block, what rests, the result, its star and the mark of a failure are
@@ -48,7 +49,15 @@ export type ViewedState =
   | Exclude<PlayState, { readonly kind: "level" }>
   | Pick<
       PlayedLevel,
-      "kind" | "level" | "dropped" | "editor" | "refused" | "board" | "result" | "controls"
+      | "kind"
+      | "level"
+      | "dropped"
+      | "editor"
+      | "refused"
+      | "notice"
+      | "board"
+      | "result"
+      | "controls"
     >;
 
 interface BoardCell {
@@ -212,6 +221,11 @@ export interface PlayView {
   // Whether the way to the map is marked as the main one: after a success without a next level
   // (GR-S5).
   readonly isMapMain?: boolean;
+  // Whether the message area says why the run that was tapped gave nothing to play (GR-R4,
+  // GR-R5).
+  readonly hasNotice?: boolean;
+  // Whether another reading of the level is offered: after a reading that failed, in place of the
+  // board, and after a run of an older version, beside the board.
   readonly canReadAgain: boolean;
 }
 
@@ -231,6 +245,9 @@ export const counterMark = "/";
 export const runningStep = "step";
 // How a part comes into the window: at once, and only as far as it takes (GR-A9, GR-F6).
 export const intoView = { block: "nearest", behavior: "instant" } as const;
+// How the screen comes into the window when a run gave nothing to play: at once, from its top,
+// where the words, the ways out and the next step stand (GR-R4).
+export const fromTheTop = { block: "start", behavior: "instant" } as const;
 // The marked place of a failure, as the editor draws it.
 export const markedPlace = "[data-marked]";
 // A control that has something to do.
@@ -578,6 +595,9 @@ export function playView(
         controls: runControlsOf(state.controls),
         ...(state.result === undefined ? {} : endingOf(state.level.pathway, state.result, next)),
         ...(state.dropped ? { dropped: changedLevel } : {}),
+        ...(state.notice === undefined ? {} : { hasNotice: true }),
+        // Only a reading can bring a run of this level back (GR-R4).
+        canReadAgain: state.notice === "outdated",
       };
     case "not-readable":
       return {

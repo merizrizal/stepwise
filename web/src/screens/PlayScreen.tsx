@@ -4,7 +4,8 @@
 // window with the place that it marks (GR-F6, GR-T5). Beside a success stand "play again" and the
 // next level (GR-S4 to GR-S7). The app state reads the level when the screen
 // is shown, so what stands here is of this visit. The frame shows whose level it is, leads back to
-// the map and says why a run gave nothing to play.
+// the map and says why a run gave nothing to play. The screen then shows its top, where those words
+// stand, and offers to read a level of an older version again (GR-R4).
 
 import { type MouseEvent, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
@@ -19,6 +20,7 @@ import { NoteSign, ProgramEditor } from "./ProgramEditor.tsx";
 import {
   awakeButton,
   buttonSelector,
+  fromTheTop,
   hasResult,
   intoView,
   markedPlace,
@@ -36,6 +38,7 @@ export function PlayScreen() {
   const view = playView(state, opened, useNow(next, next.state));
   const { isWaiting, number, note, dropped, board, editor, controls, result, canReadAgain } = view;
   const { waysOn } = view;
+  const hasNotice = view.hasNotice === true;
   const onward = waysOn?.next;
   const isHint = view.isHint === true;
   const area = useRef<HTMLDivElement>(null);
@@ -90,6 +93,15 @@ export function PlayScreen() {
     }
   }, [isShown]);
 
+  // When a run gave nothing to play, the words for it and what the child can do then come into
+  // the window, wherever in a long program the child is (GR-R4). The focus stays where it is, and
+  // nothing moves at a later change.
+  useLayoutEffect(() => {
+    if (hasNotice) {
+      area.current?.closest(screenFrame)?.scrollIntoView(fromTheTop);
+    }
+  }, [hasNotice]);
+
   // A button that lies in part under the hint comes out when it is tapped (WR-A5), also one that
   // the tap moved there, as a choice moves the place of the next block. It is looked at once the
   // change is drawn.
@@ -136,6 +148,12 @@ export function PlayScreen() {
         <p className={styles.number} translate={notTranslated}>
           {number}
         </p>
+      )}
+      {/* Beside the words in the message area, and in no live region. It moves nothing. */}
+      {canReadAgain && board !== undefined && (
+        <div className={styles.newer}>
+          <SignControl sign={signs.tryAgain} withWord onTap={readAgain} />
+        </div>
       )}
       {/* There from the beginning, so that a screen reader announces what comes into it. */}
       <output className={styles.news}>
@@ -189,7 +207,7 @@ export function PlayScreen() {
           </div>
         </div>
       )}
-      {canReadAgain && (
+      {canReadAgain && board === undefined && (
         <div className={styles.again}>
           <SignControl sign={signs.tryAgain} withWord onTap={readAgain} />
         </div>

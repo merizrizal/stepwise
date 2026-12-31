@@ -390,9 +390,10 @@ const placeName = (language: Language) => translations.editorPictures.place[lang
 const blockNames = (language: Language, blocks: readonly BlockType[]) =>
   blocks.map((block) => translations.blockNames[block][language]);
 
-// The controls of a level with its editor, in the order of the page: the way back, the four of a
-// run, beside a success its ways on, the palette, what moves the place, what a chosen block or a chosen repeat has, and the blocks
-// of the program. While a playback is held, the second of the four goes on.
+// The controls of a level with its editor, in the order of the page: the way back, after a run of
+// an older version the control that reads the level again, the four of a run, beside a success its
+// ways on, the palette, what moves the place, what a chosen block or a chosen repeat has, and the
+// blocks of the program. While a playback is held, the second of the four goes on.
 function editorControls(
   language: Language,
   palette: readonly BlockType[],
@@ -400,11 +401,13 @@ function editorControls(
     chosen,
     program = [],
     isHeld = false,
+    isReadingOffered = false,
     ways = [],
   }: {
     chosen?: "block" | "repeat";
     program?: readonly string[];
     isHeld?: boolean;
+    isReadingOffered?: boolean;
     ways?: readonly string[];
   } = {},
 ): string[] {
@@ -423,6 +426,7 @@ function editorControls(
   }
   return [
     ...back(language),
+    ...(isReadingOffered ? [sign("tryAgain", language)] : []),
     ...run,
     ...ways,
     ...blockNames(language, palette),
@@ -615,13 +619,19 @@ async function openBuilt(scene: Scene, pathway: Pathway, ...blocks: BlockType[])
   await addBlocks(scene, ...blocks);
   const { language } = scene;
   const shown = (
-    more: { isHeld?: boolean; texts?: readonly string[]; pictures?: readonly string[] } = {},
+    more: {
+      isHeld?: boolean;
+      isReadingOffered?: boolean;
+      texts?: readonly string[];
+      pictures?: readonly string[];
+    } = {},
   ) =>
     levelShows(scene, parts.made[0], 1, {
       boards: 1,
       controls: editorControls(language, paletteOf(pathway), {
         program: blockNames(language, blocks),
         isHeld: more.isHeld ?? false,
+        isReadingOffered: more.isReadingOffered ?? false,
       }),
       texts: more.texts ?? [],
       pictures: [placeName(language), ...(more.pictures ?? [])],
@@ -835,7 +845,8 @@ function noticeStates(pathway: Pathway): readonly State[] {
         );
         await runControl(page, "run", language).click();
         await expect(page.getByRole("status").nth(1)).not.toBeEmpty();
-        return shown({ texts: [text[language]] });
+        // Only an older version can be read again.
+        return shown({ texts: [text[language]], isReadingOffered: status === 409 });
       },
     };
   });
@@ -2391,8 +2402,9 @@ const actions: Readonly<Record<ScreenName, readonly Action[]>> = {
     ...pathways.flatMap(editorActions),
     ...pathways.map(runAction),
     ...pathways.map(successAction),
+    // Both on one page: the server makes only so many players for one test.
     {
-      name: "try again, after a reading of the level that failed (replaced answer)",
+      name: "try again, after a reading of the level that failed, and after a run of a level of an older version (replaced answers)",
       async set(scene) {
         const { page, language } = scene;
         let readings = 0;
@@ -2405,10 +2417,32 @@ const actions: Readonly<Record<ScreenName, readonly Action[]>> = {
           },
         });
         await levels(page).first().click();
-        return one(control(page, "tryAgain", language), async () => {
+        await answerRuns(page, 409, { error: { code: "level_version_outdated" } });
+        const again = control(page, "tryAgain", language);
+        const readAnew = async () => {
           await expect(board(page, language)).toBeVisible();
           await expect(page.getByRole("main")).toBeFocused();
-        });
+          await expect(again).toHaveCount(0);
+        };
+        return [
+          { target: again, check: readAnew },
+          {
+            target: paletteBlock(page, "move", language),
+            check: () => expect(programBlocks(page)).toHaveCount(1),
+          },
+          {
+            target: runControl(page, "run", language),
+            check: () => expect(again).toBeVisible(),
+          },
+          {
+            target: again,
+            async check() {
+              await readAnew();
+              await expect(programBlocks(page)).toHaveCount(1);
+              await expect(page.getByRole("status").nth(1)).toBeEmpty();
+            },
+          },
+        ];
       },
     },
   ],
@@ -2873,6 +2907,21 @@ const waits: readonly Wait[] = [
         },
       });
       await levels(page).first().click();
+      const again = control(page, "tryAgain", language);
+      await expect(again).toBeVisible();
+      return heldCall(scene, ["GET", firstLevel], again, false, () =>
+        expect(board(page, language)).toBeVisible(),
+      );
+    },
+  },
+  {
+    name: "another reading of the level, after a run of an older version (replaced answer)",
+    resting: 0,
+    async begin(scene) {
+      const { page, language } = scene;
+      await openFirstLevel(scene, "explorer");
+      await answerRuns(page, 409, { error: { code: "level_version_outdated" } });
+      await runControl(page, "run", language).click();
       const again = control(page, "tryAgain", language);
       await expect(again).toBeVisible();
       return heldCall(scene, ["GET", firstLevel], again, false, () =>

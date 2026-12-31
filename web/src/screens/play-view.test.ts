@@ -60,7 +60,7 @@ const unrun = ({ start: { x, y, direction } }: Level): Ran => ({
 
 const read = (data: Level, ran: Partial<Ran> = {}): ViewedState => ({
   ...{ kind: "level", level: data, dropped: false },
-  ...{ editor: openEditor({ blocks: [] }), refused: undefined },
+  ...{ editor: openEditor({ blocks: [] }), refused: undefined, notice: undefined },
   ...unrun(data),
   ...ran,
 });
@@ -401,6 +401,26 @@ test("play view: each reason why a run gave nothing to play has its picture and 
   }
 });
 
+test("play view: the control that reads the level again stands beside the board only after a run of an older version, and each reason why a run gave nothing is marked as said", () => {
+  const notices: Record<RunNotice, boolean> = {
+    ...{ wait: false, outdated: true, gone: false },
+    ...{ locked: false, refused: false, lost: false },
+  };
+  for (const [notice, isOffered] of Object.entries(notices) as [RunNotice, boolean][]) {
+    const state = read(level());
+    assert.ok(state.kind === "level");
+    const view = playView({ ...state, notice }, 2);
+    assert.deepEqual([view.canReadAgain, view.hasNotice], [isOffered, true], notice);
+    // The level stays with it, and the program.
+    assert.ok(view.board !== undefined && view.editor !== undefined, notice);
+  }
+  const quiet = playView(read(level()), 2);
+  assert.deepEqual([quiet.canReadAgain, "hasNotice" in quiet], [false, false]);
+  for (const kind of ["nothing", "reading", "not-readable", "gone"] as const) {
+    assert.equal("hasNotice" in playView({ kind }, 2), false, kind);
+  }
+});
+
 test("play view: a grid of 5 by 5 to 8 by 8 gives as many rows and cells, up to the far corner", () => {
   for (const size of [5, 6, 7, 8]) {
     const corner = { x: size - 1, y: size - 1 };
@@ -447,6 +467,7 @@ function editorOf(
   const editor = { ...opened, place: place ?? opened.place, selected };
   const state: ViewedState = {
     ...{ kind: "level", level: level(ofLevel), dropped: false, editor, refused },
+    notice: undefined,
     ...unrun(level(ofLevel)),
   };
   const view = playView(state, 1).editor;

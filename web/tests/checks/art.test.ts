@@ -750,6 +750,7 @@ const onScreens: Readonly<Record<ScreenName, Uses<string>>> = {
     "a limit of runs": ["later"],
     "a run that gave nothing to play": ["generalError"],
     "a run that the level refuses": ["levelChanged", "levelGone", "levelLocked"],
+    "reading a level of an older version again": ["tryAgain"],
     back: ["back"],
   },
   settings: {

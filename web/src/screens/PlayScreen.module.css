@@ -1,5 +1,6 @@
 /* The number stands above the board and the editor, or above what stands in their place. */
 .play {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -35,6 +36,22 @@
 
 .again {
   margin-top: var(--gap);
+}
+
+/* After a run of a level of an older version the control that reads it again stands under the
+   words of the message area, on the line of the number. It takes no room there, so that nothing
+   moves under a finger, and its word stands beside the picture, so that it is no higher than that
+   line. */
+.newer {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.newer > button {
+  flex-direction: row;
+  gap: var(--gap);
+  padding: 2px 8px;
 }
 
 /* The board with its controls and the result above the editor. On the two wide sizes they stand
