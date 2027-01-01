@@ -9,6 +9,11 @@
 // text that a style, a picture or a canvas draws, and the inside of a shadow tree; the clipboard;
 // and a value that is encoded, turned round or cut into pieces. Marks and spaces between the
 // characters of a value are seen through, except in the raw page source.
+//
+// Beside the IDs and codes it looks at the form of what is sent, answered and kept: a run has the
+// members of a run and no other, the answers of a level and of a run have those of the API, the
+// stored list has those of its format, the page keeps one address and no state in the history, and
+// it writes to no other key of the storage, also not for a moment.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -61,8 +66,12 @@ export interface Capture {
   // another player than the open one is a finding. A card may be read for each stored player, and
   // for each one that an earlier creation or recovery on this device gave.
   player(context: BrowserContext, open: Value | undefined, stored?: readonly Value[]): void;
-  // Looks at the page as it is now.
-  snapshot(page: Page, screen: Screen, state: string): Promise<void>;
+  // A stored list that a test itself puts into the storage in another form on purpose, as a damaged
+  // or a newer one. This very text is no finding where the list or a copy of it stands.
+  storedByTest(text: string): void;
+  // Looks at the page as it is now. held: a call that the test holds on purpose, which this picture
+  // does not wait for. The search waits for it all the same.
+  snapshot(page: Page, screen: Screen, state: string, held?: HeldCall): Promise<void>;
   // Waits until what the pages have written and sent has arrived here, for 5 s at most for each
   // part. Call it before a page is closed.
   settle(): Promise<void>;
@@ -138,11 +147,158 @@ const calls = [
   ["GET", /^\/api\/v1\/pathways\/(explorer|builder)\/levels$/, "levels"],
   // One level, by an ID of the form that the import allows.
   ["GET", /^\/api\/v1\/levels\/[a-z0-9]+(-[a-z0-9]+)*$/, "level"],
+  ["POST", /^\/api\/v1\/runs$/, "run"],
 ] as const;
 type Call = (typeof calls)[number][2] | "another call";
 // Those that carry the ID of a player, the reading of a card apart.
-const openCalls: readonly Call[] = ["language save", "deletion", "new code", "levels", "level"];
+const openCalls: readonly Call[] = [
+  "language save",
+  "deletion",
+  "new code",
+  "levels",
+  "level",
+  "run",
+];
 const apiCalls: readonly Call[] = ["creation", "recovery", "reading", "health", ...openCalls];
+// The calls that a test may hold while it takes a picture.
+export type HeldCall = "level" | "levels" | "run";
+
+// What an answer may hold: a value of a kind, a list, or an object with these members and no other.
+// A member may be missing, because the reader of the app judges that.
+type Shape =
+  "number" | "string" | "boolean" | readonly [Shape] | { readonly [member: string]: Shape };
+
+const cellShape = { x: "number", y: "number" } as const;
+// As internal/rules/client.go and result.go write a level and a run.
+const answerShapes = {
+  level: {
+    schema_version: "number",
+    id: "string",
+    version: "number",
+    pathway: "string",
+    grid: { width: "number", height: "number" },
+    walls: [cellShape],
+    start: { x: "number", y: "number", direction: "string" },
+    goal: cellShape,
+    allowed_blocks: ["string"],
+    nesting_allowed: "boolean",
+    max_blocks: "number",
+    star_target: "number",
+  },
+  run: {
+    outcome: "string",
+    star: "boolean",
+    block_count: "number",
+    steps: [
+      {
+        step: "number",
+        block: ["number"],
+        event: "string",
+        position: cellShape,
+        direction: "string",
+      },
+    ],
+  },
+} as const satisfies Record<string, Shape>;
+// A refusal, as internal/api/respond.go writes it.
+const refusalShape: Shape = {
+  error: { code: "string", limit: "string", details: [{ code: "string", path: "string" }] },
+};
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function fits(value: unknown, shape: Shape): boolean {
+  if (typeof shape === "string") {
+    return typeof value === shape;
+  }
+  if (Array.isArray(shape)) {
+    return Array.isArray(value) && value.every((one) => fits(one, shape[0]));
+  }
+  const members = shape as Record<string, Shape>;
+  return (
+    isObject(value) &&
+    Object.entries(value).every(
+      ([name, one]) => Object.hasOwn(members, name) && fits(one, members[name] as Shape),
+    )
+  );
+}
+
+// The value of a text that is what the value gives when it is written again. So a member that
+// stands twice, of which reading keeps one only, gives nothing.
+function plainJson(text: string): unknown {
+  try {
+    const value: unknown = JSON.parse(text);
+    return JSON.stringify(value) === text ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// Whether the value is an object with just these members.
+const hasJust = (value: unknown, ...names: readonly string[]): value is Record<string, unknown> =>
+  isObject(value) &&
+  Object.keys(value).length === names.length &&
+  names.every((name) => Object.hasOwn(value, name));
+
+const isWholeIn = (value: unknown, least: number, most: number) =>
+  Number.isSafeInteger(value) && (value as number) >= least && (value as number) <= most;
+
+// The blocks of a program, each with the members of its kind, at most two repeats inside each
+// other (FR-07). repeats: how many stand around this list.
+const isBlocks = (value: unknown, repeats: number): boolean =>
+  Array.isArray(value) &&
+  value.every((block) =>
+    hasJust(block, "type")
+      ? ["move", "turn_left", "turn_right"].includes(block.type as string)
+      : hasJust(block, "type", "count", "body") &&
+        block.type === "repeat" &&
+        isWholeIn(block.count, 2, 9) &&
+        repeats < 2 &&
+        isBlocks(block.body, repeats + 1),
+  );
+
+// The body of a run, member by member.
+function isRunBody(body: string): boolean {
+  const run = plainJson(body);
+  return (
+    hasJust(run, "level_id", "level_version", "program") &&
+    typeof run.level_id === "string" &&
+    /^[a-z0-9]+(-[a-z0-9]+)*$/.test(run.level_id) &&
+    isWholeIn(run.level_version, 1, Number.MAX_SAFE_INTEGER) &&
+    hasJust(run.program, "blocks") &&
+    isBlocks(run.program.blocks, 0)
+  );
+}
+
+// The stored list with the members of its format and no other (ADR 0004 §3.7).
+function isStoredList(text: string): boolean {
+  const list = plainJson(text);
+  const hasOnly = (value: unknown, names: readonly string[]): value is Record<string, unknown> =>
+    isObject(value) && Object.keys(value).every((name) => names.includes(name));
+  const isOr = (value: unknown, is: (value: unknown) => boolean) =>
+    value === undefined || is(value);
+  return (
+    hasOnly(list, ["version", "profiles"]) &&
+    isOr(list.version, (version) => version === 1) &&
+    isOr(
+      list.profiles,
+      (profiles) =>
+        Array.isArray(profiles) &&
+        profiles.every(
+          (entry) =>
+            hasOnly(entry, ["id", "mark", "pathway"]) &&
+            isOr(entry.id, (id) => typeof id === "string" && /^[0-9a-f]{32}$/.test(id)) &&
+            isOr(entry.mark, (mark) => isWholeIn(mark, 1, Number.MAX_SAFE_INTEGER)) &&
+            isOr(entry.pathway, (one) => one === "explorer" || one === "builder"),
+        ),
+    )
+  );
+}
+
+// The value with which the app tries the storage before it adds a player (web/src/storage).
+const isTestValue = (key: string, value: string) =>
+  key === "stepwise.test" && value === "-".repeat(200);
 
 interface Sent {
   readonly order: number;
@@ -207,6 +363,8 @@ interface Taken extends Seen {
   readonly open: string | undefined;
   readonly navigation: readonly string[];
   readonly cookies: number;
+  // Whether the history of the page has more entries than at its first picture.
+  readonly hasGrown: boolean;
 }
 
 // Runs in each page before its first script. It reports what is written into the document, the
@@ -370,6 +528,8 @@ export function startCapture(origin: string): Capture {
   const screens: Taken[] = [];
   const built: { file: string; text: string }[] = [];
   const known: Secret[] = [];
+  const byTest = new Set<string>();
+  const firstEntries = new WeakMap<Page, number>();
   const pending: Promise<unknown>[] = [];
 
   const deviceOf = (context: BrowserContext) => {
@@ -692,6 +852,14 @@ export function startCapture(origin: string): Capture {
       if (one.answerHeaders.some(({ name }) => name.toLowerCase() === "set-cookie")) {
         add("a cookie", `${call}: answer header set-cookie`);
       }
+      if ((call === "level" || call === "run") && one.answer) {
+        const shape = one.status === 200 ? answerShapes[call] : refusalShape;
+        // The server ends a refusal with a new line.
+        const answer = plainJson(one.answer.trimEnd());
+        if (answer === undefined || !fits(answer, shape)) {
+          add("an answer that has not the form of the API", `${call}: answer`);
+        }
+      }
       const members = jsonOf(one.body) ?? {};
       const names = Object.keys(members);
       const onlyHas = (name: string, form: RegExp) =>
@@ -701,7 +869,9 @@ export function startCapture(origin: string): Capture {
         ? onlyHas("language", /^(id|en)$/)
         : call === "recovery"
           ? onlyHas("code", /^[0-9A-HJKMNP-TV-Z]{6}$/)
-          : one.body === undefined;
+          : call === "run"
+            ? one.body !== undefined && isRunBody(one.body)
+            : one.body === undefined;
       if (!isAllowedBody) {
         add("a body that the call may not have", call);
       }
@@ -721,10 +891,38 @@ export function startCapture(origin: string): Capture {
     if (sockets > 0) {
       add("a websocket", "page");
     }
+    // What the storage holds, by a picture or by a write.
+    const look = (area: string, key: string, value: string, where: string) => {
+      if (area !== "local") {
+        return;
+      }
+      if (listKey(key) && !byTest.has(value) && !isStoredList(value)) {
+        add("another member or form in the stored list", where);
+      }
+      if (key === languageKey && value !== "id" && value !== "en") {
+        add("another stored language", where);
+      }
+    };
     for (const { kind, values } of writes) {
       if (kind === "blocked") {
         add("a request that the policy blocked", values[0]?.replace(/[^a-z-]/g, "") ?? "");
       }
+      if (kind === "history") {
+        add("a call of the history", "page");
+      }
+      if (kind === "storage") {
+        const [area = "", key = "", value = ""] = values;
+        if (area !== "local") {
+          add("a write to the session storage", "page");
+        } else if (!listKey(key) && key !== languageKey && !isTestValue(key, value)) {
+          add("a write to another storage key", "page");
+        }
+        look(area, key, value, "storage write");
+      }
+    }
+    const isHome = (address: string) => address === `${origin}/`;
+    if (addresses.some((address) => address !== "about:blank" && !isHome(address))) {
+      add("another address", "page");
     }
     for (const one of screens) {
       const where = `screen ${one.screen} (${one.state})`;
@@ -747,6 +945,18 @@ export function startCapture(origin: string): Capture {
           add(kind, where);
         }
       }
+      for (const [key, value] of one.local) {
+        look("local", key, value, where);
+      }
+      if (!isHome(one.address)) {
+        add("another address", where);
+      }
+      if (one.historyState !== "null") {
+        add("a state in the history", where);
+      }
+      if (one.hasGrown) {
+        add("the history grew", where);
+      }
     }
     for (const { name, text } of spots) {
       if (forbiddenWord.test(text)) {
@@ -761,9 +971,11 @@ export function startCapture(origin: string): Capture {
     return found;
   }
 
-  async function settle(): Promise<void> {
+  async function settle(held?: HeldCall): Promise<void> {
     // The calls that still run first: their answers are lost when their page goes.
-    const running = [...requests.values()].filter((one) => apiCalls.includes(callOf(one)));
+    const running = [...requests.values()].filter(
+      (one) => apiCalls.includes(callOf(one)) && callOf(one) !== held,
+    );
     await Promise.all(running.map((one) => within(one.ended)));
     for (const context of devices.keys()) {
       for (const page of context.pages()) {
@@ -814,13 +1026,19 @@ export function startCapture(origin: string): Capture {
       device.stored = [...stored.map((one) => one()), ...(open === undefined ? [] : [open()])];
     },
 
-    async snapshot(page, screen, state) {
+    storedByTest(text) {
+      byTest.add(text);
+    },
+
+    async snapshot(page, screen, state, held) {
       // After the answers have come, so that the page shows what they bring.
-      await settle();
+      await settle(held);
       const session = await page.context().newCDPSession(page);
       const { entries } = await session.send("Page.getNavigationHistory");
       await session.detach();
       const seen = await page.evaluate(lookAtPage);
+      const first = firstEntries.get(page) ?? entries.length;
+      firstEntries.set(page, first);
       screens.push({
         ...seen,
         order: ++order,
@@ -829,10 +1047,11 @@ export function startCapture(origin: string): Capture {
         open: deviceOf(page.context()).open,
         navigation: entries.flatMap((one) => [one.url, one.userTypedURL, one.title]),
         cookies: (await page.context().cookies()).length,
+        hasGrown: entries.length > first,
       });
     },
 
-    settle,
+    settle: () => settle(),
 
     readBuild(directory) {
       for (const entry of readdirSync(directory, { recursive: true, withFileTypes: true })) {
