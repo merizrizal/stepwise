@@ -1,10 +1,11 @@
-# Check on real devices (V-18)
+# Check on real devices (task 04 V-18, task 05 V-19)
 
 This is an empty form for a person. To use it, copy it to a place outside the project, fill in the
 copy, and keep the copy there. Write no name of a person, no address and no code into this file.
 
 The check asks whether the app works on a laptop (Chrome, Firefox and Safari) and on a 10-inch
-tablet with touch, both ways round.
+tablet with touch, both ways round. Steps 1 to 11 are the start screen, the players and the map.
+Steps 12 to 20 play levels.
 
 ## What you need
 
@@ -83,12 +84,12 @@ English names are given here; use the pictures.
 
 ### 3. Picking a player
 
-| Do                                | You should see                                                       |
-| --------------------------------- | -------------------------------------------------------------------- |
-| Tap the house.                    | One player card, a button "new player" and a button "enter a code".  |
-| Tap "new player", then the house. | Two cards with different signs of dots.                              |
-| Tap the first card.               | The two choices again, for that player. The choice "6–9" has a tick. |
-| Reload the page.                  | Both cards are still there.                                          |
+| Do                                     | You should see                                                       |
+| -------------------------------------- | -------------------------------------------------------------------- |
+| Tap the house.                         | One player card, a button "new player" and a button "enter a code".  |
+| Tap "new player", then the back arrow. | Two cards with different signs of dots.                              |
+| Tap the first card.                    | The two choices again, for that player. The choice "6–9" has a tick. |
+| Reload the page.                       | Both cards are still there.                                          |
 
 ### 4. Entering a code (recovery)
 
@@ -112,13 +113,13 @@ English names are given here; use the pictures.
 
 ### 6. Level map
 
-| Do                                                                        | You should see                                                                             |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Tap "6–9" (the player of step 2), then a locked level.                    | A message with a lock picture: the level is still locked. Nothing opens.                   |
-| Tap level 1.                                                              | A screen with the number 1 and its board, and a back arrow. (The game itself comes later.) |
-| Tap the back arrow.                                                       | The map again.                                                                             |
-| Tap the back arrow, then "9–12".                                          | The map of the older group, with its own progress.                                         |
-| Tap the house, then the third card (the player of the code), then "9–12". | Level 1 is solved and has a star, level 2 is open.                                         |
+| Do                                                                        | You should see                                                                                                               |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Tap "6–9" (the player of step 2), then a locked level.                    | A message with a lock picture: the level is still locked. Nothing opens.                                                     |
+| Tap level 1.                                                              | The level: the number 1, its board, four controls below the board, the blocks, and a back arrow. The steps 12 to 20 play it. |
+| Tap the back arrow.                                                       | The map again.                                                                                                               |
+| Tap the back arrow, then "9–12".                                          | The map of the older group, with its own progress.                                                                           |
+| Tap the house, then the third card (the player of the code), then "9–12". | Level 1 is solved and has a star, level 2 is open.                                                                           |
 
 ### 7. Settings
 
@@ -164,6 +165,135 @@ Do this with care in Safari and in Firefox.
 | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Turn on the screen reader. Go through the start screen, the map and the settings. | Every button is read with a name, for example the name of the animal and of the player on a card, or the state and the number of a level. |
 
+## Playing a level
+
+Step 8 deleted the players. Press Ctrl+C and start the app again, without `--port`, so that there
+are three new players with new codes. Open the new address. Players enter by "enter a code".
+
+- The board shows a mouse, which you move, and a piece of cheese, which it has to reach. A brick
+  wall blocks a square. A green circle marks the start square.
+- Below the board are four controls: **Run** (a mouse that runs), **pause** (two bars), **back to the
+  start square** (an arrow towards a green circle) and **skip to the end** (two arrows and a bar).
+  While pause has stopped the mouse, it shows **go on** (a green arrow). A control that has nothing to
+  do looks pale and does nothing.
+- The **blocks** are: move (an arrow on a blue square), turn left (on a yellow circle), turn right
+  (on an orange square) and, from level 9 for "6–9" and level 4 for "9–12", repeat (a green block
+  with two arrows in a ring). The **program** is the list of the blocks that you have added. A mark in
+  it, a dashed box, shows where the next block goes.
+- Two arrow controls with that mark on them move it up and down. A tap on a block in the program
+  **chooses** it, and more controls appear: move it up or down, put it into or take it out of a
+  repeat, remove it (a red cross), and for a repeat fewer and more times.
+- The numbers such as "2/12" say how many blocks are used and how many the level takes.
+- The terminal shows `sent: POST /api/v1/runs` once for each tap on Run, and no line for any other
+  tap in a level.
+
+### 12. Building a program
+
+| Do                                                                     | You should see                                                                                                                     |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Enter the code of the second player. Tap "6–9", then level 1.          | The number 1, the board, the four controls, three blocks, the two arrows of the mark and "0/12". Only Run can be used of the four. |
+| Tap "move" twice.                                                      | Two blocks, one below the other, the mark below them, "2/12".                                                                      |
+| Tap the arrow that moves the mark up. Tap "turn right".                | The turn stands between the two moves, "3/12".                                                                                     |
+| Tap the turn in the program.                                           | It is chosen. Controls appear to move it up or down, into or out of a repeat (these two are pale here) and to remove it.           |
+| Tap "move the block down", then "remove".                              | The turn goes to the end, then it is gone. "2/12".                                                                                 |
+| Tap "move" until there are twelve blocks, then once more.              | "12/12". The last tap adds nothing; a picture says that there is no room.                                                          |
+| Tap a block, then "remove", until the program is empty (twelve times). | "0/12". The picture of the full program is gone.                                                                                   |
+
+### 13. Running, and the hints
+
+Stay on level 1. "Remove all" means: tap a block, then "remove", until "0/12".
+
+| Do                                                   | You should see                                                                                                                                                                              |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tap "move" three times, then Run.                    | The mouse walks square by square, the block that runs is marked. At the wall it tries and stays. Then a picture hint about the wall. The terminal shows one `sent: POST /api/v1/runs` line. |
+| Tap "move" once more.                                | The hint is gone and the mouse is at the start again. "4/12".                                                                                                                               |
+| Remove all. Tap "turn left", "move", then Run.       | A hint about the edge of the board.                                                                                                                                                         |
+| Remove all. Tap "move", then Run.                    | The mouse walks one square. A hint that the cheese is still ahead.                                                                                                                          |
+| Remove all. Tap Run with the empty program.          | The same kind of hint at once; the mouse does not move. One `sent:` line for this tap too.                                                                                                  |
+| Tap "turn left" twelve times, then Run. Tap "pause". | The mouse turns on the spot. At "pause" it stops, and the control becomes "go on". The blocks of the program cannot be changed.                                                             |
+| Tap "go on", then "back to the start square".        | It goes on; then the mouse looks as at the start and waits.                                                                                                                                 |
+| Tap "go on", then "skip to the end".                 | The hint comes at once. No new `sent:` line since the tap on Run.                                                                                                                           |
+
+### 14. Success, the star and the next level
+
+| Do                                                                                                   | You should see                                                                                                 |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Remove all. Tap "move", "move", "turn right", "move", "move", "turn left", "move", "move", then Run. | The mouse reaches the cheese. A success picture with a full star, and beside it "play again" and "next level". |
+| Tap "play again".                                                                                    | The success is gone, the mouse is at the start, the program is still there.                                    |
+| Tap "turn left" and "turn right" (they go to the end of the program), then Run.                      | Success again, now with an **empty** star.                                                                     |
+| Tap "next level".                                                                                    | The number 2, another board, only two blocks (move and turn right), an empty program.                          |
+| Tap the back arrow.                                                                                  | The map. Level 1 is solved and still has its star.                                                             |
+
+### 15. Repeat
+
+| Do                                                                                                          | You should see                                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| On the map of the second player ("6–9"), tap level 9.                                                       | Four blocks, one of them "repeat".                                                                                                   |
+| Tap "repeat".                                                                                               | A frame with the number 2, and the mark inside the frame.                                                                            |
+| Tap "move", "turn right", "move", "turn left".                                                              | All four stand inside the frame.                                                                                                     |
+| Tap the repeat (its block with the number). Tap "more times" three times.                                   | The number is 5, "5/12".                                                                                                             |
+| Tap the arrow that moves the mark up, then "repeat".                                                        | Nothing is added. A picture says that no repeat goes in here.                                                                        |
+| Tap "move", then choose the move below the four (the fifth inside the frame). Tap "take out of the repeat". | First five blocks inside the frame, then the last one stands below the frame.                                                        |
+| With it still chosen, tap "put into the repeat", then "remove".                                             | It goes back into the frame, then it is gone. "5/12".                                                                                |
+| Tap Run.                                                                                                    | The mouse climbs the stairs; the blocks inside the frame are marked one after the other, five times round. Success with a full star. |
+| Tap "play again". Tap the repeat, then "remove".                                                            | The frame is gone and the four blocks it held remain, "4/12".                                                                        |
+
+### 16. Nested repeats and the older group
+
+| Do                                                                                                                                                                                  | You should see                                                                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tap the back arrow, then the house. Enter the code of the third player. Tap "9–12", then level 9.                                                                                   | The words are English. The blocks have words, and beside or below the program stands the program as text.                                                            |
+| Tap "Repeat", "Repeat", then "Turn left" three times.                                                                                                                               | Two frames, one in the other, with the three turns inside. "5/20".                                                                                                   |
+| Tap "Repeat" (the mark is still in the inner frame).                                                                                                                                | Nothing is added; a sentence says that a Repeat block cannot go in here.                                                                                             |
+| Tap the inner repeat and "More times" seven times; the same for the outer one.                                                                                                      | Both show 9. The text reads `repeat 9 { repeat 9 { turn_left() turn_left() turn_left() } }`.                                                                         |
+| Tap Run, wait a few seconds, tap "Skip to the end".                                                                                                                                 | The mouse turns and turns; after the skip a picture and a sentence that the whole program went on without reaching the goal. No block is marked.                     |
+| Remove all. Tap "Move" four times, then Run.                                                                                                                                        | It stops at the wall. A picture, a sentence about the wall, and the fourth block is marked.                                                                          |
+| Remove all. Tap "Turn left", "Move", then Run.                                                                                                                                      | A sentence about the edge of the board; the "Move" block is marked.                                                                                                  |
+| Remove all. Tap "Move", then Run.                                                                                                                                                   | A sentence that there is still some way to go; the end of the program is marked.                                                                                     |
+| Remove all. Tap "Repeat", "Repeat", "Move"; the arrow that moves the mark down once; "Turn right", "Repeat", "Move"; the arrow down once; "Turn left"; the arrow down once; "Move". | The text reads `repeat 2 { repeat 2 { move() } turn_right() repeat 2 { move() } turn_left() } move()`.                                                               |
+| Choose each of the two inner repeats in turn and tap "More times" once. Then tap Run.                                                                                               | The text has `repeat 3` twice inside `repeat 2`, "8/20". The mouse reaches the cheese: success, the words "You made it to the goal!", a full star, and "next level". |
+
+### 17. The last level
+
+| Do                                                                                     | You should see                                                                                              |
+| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Tap the back arrow, then the house. Enter the code of the first player. Tap "6–9", 15. | The number 15, an empty program. The words are Indonesian again.                                            |
+| Tap "move" four times, then Run.                                                       | Success with a full star, "play again", **no** "next level". The back arrow at the top is marked in colour. |
+| Tap the back arrow.                                                                    | The map.                                                                                                    |
+
+### 18. Leaving and coming back
+
+| Do                                                                                 | You should see                                              |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| On the map of step 17, tap level 3. Tap "move" twice. Tap the back arrow, level 3. | The two blocks are still there.                             |
+| Tap the back arrow, level 4.                                                       | An empty program.                                           |
+| Tap the back arrow, level 15.                                                      | Empty: a solved program that was not changed is not kept.   |
+| Tap the back arrow, level 3, then reload the page.                                 | The start screen. No line that begins with `sent:`.         |
+| Tap the card of the first player, "6–9", level 3.                                  | An empty program: a reload does not keep it.                |
+| Tap "move" twice. Tap the back arrow, the house, the same card, "6–9", level 3.    | An empty program: the start screen does not keep it either. |
+
+### 19. The Back button of the browser during a playback
+
+Do this with care in Safari and in Firefox.
+
+| Do                                                                                                                                                 | You should see                                                                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Open a new tab with any other page, then the address of the app in it. Tap the first card, "6–9", level 3. Tap "turn left" twelve times, then Run. | The mouse turns. One `sent:` line.                                                                                                                        |
+| Before it stops, press the Back button of the browser.                                                                                             | The other page. The app is left.                                                                                                                          |
+| Press the Forward button.                                                                                                                          | Either the start screen, or level 3 again with the program and the mouse at the start. **Never a playback that runs by itself,** and no new `sent:` line. |
+
+### 20. When the server does not answer
+
+| Do                                                                                                         | You should see                                                                                                             |
+| ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Open level 3 again. Remove all blocks, tap "move" once. In the terminal type `e` and press Enter. Tap Run. | A message with a picture: something went wrong. The program stays. The terminal shows `sent: POST /api/v1/runs (refused)`. |
+| Type `e` again. Tap Run.                                                                                   | The mouse walks and a hint comes. The message is gone.                                                                     |
+| Tap the back arrow. Type `e`. Tap level 4.                                                                 | A message with a picture and a button to try again; no board.                                                              |
+| Type `e` again. Tap try again.                                                                             | The board of level 4.                                                                                                      |
+
+On the tablet, do steps 12 to 20 upright and across. Turn it once during a playback: the playback
+goes on, and nothing is cut off sideways.
+
 ## Results
 
 Write "works" or the number of a fault in each field.
@@ -181,6 +311,15 @@ Write "works" or the number of a fault in each field.
 | 9. Back and coming back    |        |         |        |                 |                |
 | 10. Touch, both ways round | -      | -       | -      |                 |                |
 | 11. Screen reader          |        |         |        |                 |                |
+| 12. Building a program     |        |         |        |                 |                |
+| 13. Running and hints      |        |         |        |                 |                |
+| 14. Success and next level |        |         |        |                 |                |
+| 15. Repeat                 |        |         |        |                 |                |
+| 16. Nested repeats         |        |         |        |                 |                |
+| 17. The last level         |        |         |        |                 |                |
+| 18. Leaving, coming back   |        |         |        |                 |                |
+| 19. Back during a playback |        |         |        |                 |                |
+| 20. No answer              |        |         |        |                 |                |
 
 ## Faults
 
